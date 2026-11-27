@@ -15,6 +15,9 @@ struct ContentView: View {
     @State private var typeFilter: ItemType?
     @State private var platformFilter: ItemPlatform?
     @State private var authErrorMessage: String?
+    /// A Sign Out that also signs out other tenant profiles, while its
+    /// confirmation is shown.
+    @State private var pendingSignOut: PendingSignOut?
     @State private var showingPlan = false
     @State private var isPickingFolder = false
     @State private var isAddingGitHubSource = false
@@ -64,8 +67,14 @@ struct ContentView: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(spacing: 0) {
                 // a notice in the window, not an alert at launch (HIG)
-                SavedDataNoticeBar(problems: unshownProblems) { shownProblems.formUnion(store.problems) }
+                SavedDataNoticeBar(problems: unshownProblems, headline: savedDataHeadline) {
+                    shownProblems.formUnion(store.problems + store.saveProblems)
+                }
                 RequestWaitsBar(waits: session.waits)
+            }
+            // a save that failed again after one succeeded shows again
+            .onChange(of: store.saveProblems) {
+                shownProblems.formIntersection(store.problems + store.saveProblems)
             }
         }
         .toolbar {
@@ -117,6 +126,19 @@ struct ContentView: View {
             Button("OK", role: .cancel) {}
         } message: {
             Text(authErrorMessage ?? "")
+        }
+        .confirmationDialog(
+            pendingSignOut.map { SignOutConfirmation.title(profile: $0.profile.displayName) } ?? "",
+            isPresented: Binding(
+                get: { pendingSignOut != nil },
+                set: { if !$0 { pendingSignOut = nil } }
+            ),
+            presenting: pendingSignOut
+        ) { pending in
+            Button("Sign Out") { signOut(pending.profile) }
+            Button("Cancel", role: .cancel) {}
+        } message: { pending in
+            Text(SignOutConfirmation.message(others: pending.others.map(\.displayName)))
         }
         .alert("Tenant Profile Not Saved", isPresented: Binding(
             get: { tenantStore.saveError != nil },
@@ -187,8 +209,10 @@ struct ContentView: View {
                 Menu {
                     Text(account.username)
                     Divider()
-                    Button("Sign Out of \(profile.displayName)") {
-                        Task { await auth.signOut(profile: profile) }
+                    Button("Sign Out of \(profile.displayName)") { requestSignOut(profile) }
+                        .disabled(signOutBusyReason != nil)
+                    if let signOutBusyReason {
+                        Text(signOutBusyReason)
                     }
                 } label: {
                     Label("Account", systemImage: "person.crop.circle.badge.checkmark")
@@ -218,6 +242,29 @@ struct ContentView: View {
         }
     }
 
+    /// Why Sign Out is dimmed: an Apply or Remove Baseline still sends
+    /// requests with this sign-in. Nil when it can.
+    private var signOutBusyReason: String? {
+        SignOutConfirmation.busyReason(isApplying: session.isApplying)
+    }
+
+    /// Signs out at once, or first asks when other tenant profiles share
+    /// this profile's app registration and account (they're signed out too).
+    private func requestSignOut(_ profile: TenantProfile) {
+        guard signOutBusyReason == nil else { return }
+        let others = auth.profilesSharingSignIn(with: profile, among: tenantStore.profiles)
+        if others.isEmpty {
+            signOut(profile)
+        } else {
+            pendingSignOut = PendingSignOut(profile: profile, others: others)
+        }
+    }
+
+    private func signOut(_ profile: TenantProfile) {
+        guard signOutBusyReason == nil else { return }
+        Task { await auth.signOut(profile: profile, among: tenantStore.profiles) }
+    }
+
     private func signIn(profile: TenantProfile) async {
         do {
             let account = try await auth.signIn(profile: profile)
@@ -228,7 +275,7 @@ struct ContentView: View {
                 tenantStore.update(updated)
             }
         } catch {
-            // User cancelling the sign-in sheet is not an error worth alerting.
+            // User canceling the sign-in sheet is not an error worth alerting.
             if AuthManager.isCancellation(error) {
                 return
             }
@@ -275,11 +322,12 @@ struct ContentView: View {
     private var menuActions: MainWindowActions {
         let profile = tenantStore.selectedProfile
         var signInAction: (() -> Void)?
-        var signOutAction: (title: String, action: () -> Void)?
+        var signOutAction: (title: String, action: (() -> Void)?)?
         // signing in or out under a tenant sheet would change its tenant
         if let profile, !profile.isDemo, session.presentedSheet == nil {
             if auth.isSignedIn(profile) {
-                signOutAction = ("Sign Out of \(profile.displayName)", { Task { await auth.signOut(profile: profile) } })
+                signOutAction = ("Sign Out of \(profile.displayName)",
+                                 signOutBusyReason == nil ? { requestSignOut(profile) } : nil)
             } else if !auth.signingInProfileIDs.contains(profile.id) {
                 signInAction = { Task { await signIn(profile: profile) } }
             }
@@ -295,7 +343,18 @@ struct ContentView: View {
     }
 
     private var unshownProblems: [String] {
-        store.problems.filter { !shownProblems.contains($0) }
+        (store.problems + store.saveProblems).filter { !shownProblems.contains($0) }
+    }
+
+    /// The notice's sentence: what went wrong with the problems shown.
+    private var savedDataHeadline: String {
+        let unsaved = store.saveProblems.contains { !shownProblems.contains($0) }
+        let unread = store.problems.contains { !shownProblems.contains($0) }
+        switch (unread, unsaved) {
+        case (true, true): return "Some saved data couldn’t be read, and some changes couldn’t be saved."
+        case (false, true): return "Some changes couldn’t be saved."
+        default: return "Some saved data couldn’t be read. It was copied aside and isn’t saved over."
+        }
     }
 
     // MARK: - Selection helpers
@@ -327,13 +386,14 @@ struct ContentView: View {
 /// in the window with their details one click away.
 private struct SavedDataNoticeBar: View {
     let problems: [String]
+    let headline: String
     let dismiss: () -> Void
     @State private var showsDetails = false
 
     var body: some View {
         if !problems.isEmpty {
             HStack(spacing: 8) {
-                WarningLabel("Some saved data couldn’t be read. It was copied aside and isn’t saved over.")
+                WarningLabel(headline)
                     .font(.callout)
                 Spacer()
                 Button("Details…") { showsDetails = true }
@@ -356,4 +416,11 @@ private struct SavedDataNoticeBar: View {
             .accessibilityElement(children: .contain)
         }
     }
+}
+
+/// A Sign Out waiting for its confirmation: the profile, and the other
+/// profiles that share its app registration and account.
+private struct PendingSignOut {
+    let profile: TenantProfile
+    let others: [TenantProfile]
 }

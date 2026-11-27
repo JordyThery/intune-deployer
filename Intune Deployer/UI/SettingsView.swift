@@ -69,10 +69,18 @@ struct TenantConnectionsTab: View {
             """,
             newRecord: { _ in TenantProfile(displayName: "New tenant") },
             importer: tenants.makeImport(adopt: sources.adopt),
-            deleteMessage: "Its item selection, variables and assignments are removed, and the tenant’s account is signed out. Objects in the tenant are not affected.",
+            deleteMessage: SignOutConfirmation.deleteMessage(others: []),
+            // names the other profiles its sign-out signs out too
+            deleteMessages: { profile in
+                let others = auth.profilesSharingSignIn(with: profile, among: tenants.profiles)
+                return others.isEmpty ? nil : SignOutConfirmation.deleteMessage(others: others.map(\.displayName))
+            },
+            // an Apply or Remove Baseline still sends requests with the sign-in
+            deleteRefusal: { _ in SignOutConfirmation.busyReason(isApplying: session.isApplying) },
             didDelete: { profile in
                 tenants.didDelete(profile)
-                Task { await auth.signOut(profile: profile) }
+                // also signs out the profiles the confirmation named
+                Task { await auth.signOut(profile: profile, among: tenants.profiles) }
             }
         ) { $profile in
             TenantIDIssueSection(profile: profile)

@@ -8,8 +8,9 @@ struct MainWindowActions {
     var refreshSources: (() -> Void)?
     /// Sign in to the tenant in use; nil when signed in or nothing to sign in to.
     var signIn: (() -> Void)?
-    /// Sign out of the tenant in use, with the menu item's title.
-    var signOut: (title: String, action: () -> Void)?
+    /// Sign out of the tenant in use, with the menu item's title; a nil
+    /// action dims it (an Apply or Remove Baseline still runs).
+    var signOut: (title: String, action: (() -> Void)?)?
     var addFolder: (() -> Void)?
     var addGitHubRepository: (() -> Void)?
 }
@@ -58,7 +59,8 @@ struct MainCommands: Commands {
                 .disabled(actions?.refreshSources == nil)
             Divider()
             if let signOut = actions?.signOut {
-                Button(signOut.title) { signOut.action() }
+                Button(signOut.title) { signOut.action?() }
+                    .disabled(signOut.action == nil)
             } else {
                 Button("Sign In") { actions?.signIn?() }
                     .disabled(actions?.signIn == nil)

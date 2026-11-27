@@ -105,8 +105,9 @@ enum UnderTestSignIn {
 /// The demo tenant ("Contoso Intune (Demo)", `TenantProfile.isDemo`) never
 /// reaches MSAL: in demo mode it is signed in with demo mode's fixed token and
 /// account (`DemoMode.microsoftSignIn()`), without a sign-in window, and
-/// MSAL's Keychain cache and the real signed-in accounts are neither read nor
-/// written. Without demo mode it is never signed in.
+/// MSAL's Keychain cache and the real signed-in accounts aren't used for it
+/// (saved tenants' cached accounts are still restored). Without demo mode it
+/// is never signed in.
 @MainActor
 @Observable
 final class AuthManager {
@@ -242,11 +243,37 @@ final class AuthManager {
         let token = try await microsoft.signIn(tenantID: profile.tenantID, scopes: scopes)
         let account = SignedInAccount(token.account)
         received(token, for: profile)
-        Self.logger.info("Signed in to \(profile.displayName, privacy: .public) as \(account.username, privacy: .private(mask: .hash))")
+        Self.logger.info("Signed in to \(profile.displayName, privacy: .private(mask: .hash)) as \(account.username, privacy: .private(mask: .hash))")
         return account
     }
 
-    func signOut(profile: TenantProfile) async {
+    /// The other saved tenant profiles signed in with this profile's app
+    /// registration (client ID) and account. MSAL keeps one account per
+    /// registration, so signing this profile out (or deleting it) signs
+    /// them out too; the confirmations name them.
+    func profilesSharingSignIn(with profile: TenantProfile, among profiles: [TenantProfile]) -> [TenantProfile] {
+        guard !profile.isDemo, let account = accountsByProfile[profile.id] else { return [] }
+        return Self.profilesSharingSignIn(with: profile, account: account, among: profiles,
+                                          accounts: accountsByProfile)
+    }
+
+    /// The rule of `profilesSharingSignIn(with:among:)`: same client ID
+    /// (case aside) and the same signed-in account identifier.
+    static func profilesSharingSignIn(with profile: TenantProfile, account: SignedInAccount,
+                                                  among profiles: [TenantProfile],
+                                                  accounts: [UUID: SignedInAccount]) -> [TenantProfile] {
+        guard let clientID = try? MicrosoftSignIn.validatedClientID(profile.clientID).lowercased() else { return [] }
+        return profiles.filter { other in
+            other.id != profile.id && !other.isDemo
+                && accounts[other.id]?.identifier == account.identifier
+                && (try? MicrosoftSignIn.validatedClientID(other.clientID).lowercased()) == clientID
+        }
+    }
+
+    /// Signs this profile out, and with it every other profile in
+    /// `profiles` that shares its registration and account
+    /// (`profilesSharingSignIn`): MSAL's account is removed for all of them.
+    func signOut(profile: TenantProfile, among profiles: [TenantProfile] = []) async {
         guard !profile.isDemo else { return }
         // Under tests MSAL's cache is never changed. A tenant without a
         // signed-in account (one just deleted in Settings) has nothing to
@@ -256,9 +283,12 @@ final class AuthManager {
             underTestGuard?.record("sign out of a saved tenant")
             return
         }
+        let signedOut = [profile.id] + profilesSharingSignIn(with: profile, among: profiles).map(\.id)
         defer {
-            accountsByProfile[profile.id] = nil
-            grantedScopesByProfile[profile.id] = nil
+            for id in signedOut {
+                accountsByProfile[id] = nil
+                grantedScopesByProfile[id] = nil
+            }
         }
         guard let microsoft = try? signIn(for: profile),
               let identifier = accountsByProfile[profile.id]?.identifier,
