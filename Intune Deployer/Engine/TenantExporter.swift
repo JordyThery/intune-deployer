@@ -106,7 +106,7 @@ nonisolated enum TenantExporter {
             ))
 
         case .apps:
-            return .skipped(name: name, reason: "App packages are not exported")
+            return .skipped(name: name, reason: "App packages aren’t exported")
         }
     }
 

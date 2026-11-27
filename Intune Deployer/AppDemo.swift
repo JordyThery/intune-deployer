@@ -8,7 +8,8 @@ import JTKit
 /// In demo mode Plan, Apply, deletions, Remove Baseline, export and
 /// Preflight run the app's real code against the demo tenant, with their
 /// real confirmations. No sign-in window opens; MSAL, its Keychain cache and
-/// the real signed-in accounts aren't used (`AuthManager`). Baseline sources,
+/// the real signed-in accounts aren't used for the demo tenant
+/// (`AuthManager`); saved tenants' cached accounts are still restored. Baseline sources,
 /// item edits and platform choices stay real; the GitHub token is read, never
 /// written (Settings › GitHub).
 @MainActor

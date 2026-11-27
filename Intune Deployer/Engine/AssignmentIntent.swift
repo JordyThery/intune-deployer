@@ -280,7 +280,7 @@ nonisolated enum AssignmentBody {
             target = ["@odata.type": "#microsoft.graph.allLicensedUsersAssignmentTarget"]
         case .group(let id, let name):
             guard let groupID = id ?? createdGroupIDs[name] else {
-                throw PayloadError.unsupportedItem("Group “\(name)” was not created")
+                throw PayloadError.unsupportedItem("Group “\(name)” wasn’t created")
             }
             target = [
                 "@odata.type": assignment.isExclusion
@@ -296,7 +296,11 @@ nonisolated enum AssignmentBody {
             case .pendingCreation(let name): filterID = createdFilterIDs[name]
             }
             guard let filterID else {
-                throw PayloadError.unsupportedItem("Assignment filter was not created")
+                let filterName = switch filter {
+                case .existing(let id): id
+                case .pendingCreation(let name): name
+                }
+                throw PayloadError.unsupportedItem("Assignment filter “\(filterName)” wasn’t created")
             }
             target["deviceAndAppManagementAssignmentFilterId"] = filterID
             target["deviceAndAppManagementAssignmentFilterType"] = assignment.filterMode.rawValue

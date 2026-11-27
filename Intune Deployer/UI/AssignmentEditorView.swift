@@ -77,7 +77,7 @@ struct AssignmentEditorView: View {
                 case .typeDefault:
                     caption(typeDefaultHint)
                 case .leaveUnchanged:
-                    caption("The item’s existing assignments in Intune are not changed.")
+                    caption("The item’s existing assignments in Intune aren’t changed.")
                 case .mixed:
                     caption("The selected items have different assignments. Choosing an option applies it to all of them.")
                 case .targets:

@@ -238,7 +238,7 @@ struct PlanView: View {
             Button("Apply", role: .destructive) { startApply(request) }
             Button("Cancel", role: .cancel) {}
         } message: { _ in
-            Text("Changes are written to the tenant through Microsoft Graph and are not undone automatically.")
+            Text("Changes are written to the tenant through Microsoft Graph and aren’t undone automatically.")
         }
     }
 

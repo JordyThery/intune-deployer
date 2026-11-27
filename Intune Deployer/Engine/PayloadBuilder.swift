@@ -9,7 +9,7 @@ nonisolated enum PayloadError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .unreadableFile(let name): "Couldn’t read \(name)"
-        case .invalidJSON(let name): "\(name) is not valid JSON after variable substitution"
+        case .invalidJSON(let name): "\(name) isn’t valid JSON after variable substitution"
         case .unresolvedTokens(let tokens): "Unresolved variables: \(tokens.joined(separator: ", "))"
         case .unsupportedItem(let reason): reason
         }

@@ -8,6 +8,11 @@ import Foundation
 /// compared. Arrays are compared element-wise including count. Server keys
 /// (ids, timestamps, status fields) are stripped from both sides first.
 nonisolated enum GraphDiff {
+    /// "1 item", "3 items": an array's length in a change.
+    static func itemCount(_ count: Int) -> String {
+        count == 1 ? "1 item" : "\(count) items"
+    }
+
     /// Field changes between desired and remote JSON objects. `ignoringKeys`
     /// are removed at any depth before comparing — for fields the service
     /// rewrites or returns inconsistently (e.g. compliance `ruleName`).
@@ -81,8 +86,8 @@ nonisolated enum GraphDiff {
             if desiredArray.count != remoteArray.count {
                 changes.append(FieldChange(
                     path: path,
-                    oldValue: "\(remoteArray.count) item(s)",
-                    newValue: "\(desiredArray.count) item(s)"
+                    oldValue: Self.itemCount(remoteArray.count),
+                    newValue: Self.itemCount(desiredArray.count)
                 ))
                 return
             }
