@@ -198,7 +198,7 @@ final class SourceStore {
             save()
             Task { await scan(sourceID: source.id) }
         } catch {
-            addFolderError = "“\(url.lastPathComponent)” wasn’t added: macOS couldn’t give the app lasting access to it (\(error.localizedDescription))."
+            addFolderError = "“\(url.lastPathComponent)” wasn’t added: macOS couldn’t give the app lasting access to it (\(error.localizedDescription)). Try adding it again with File › Add Folder…."
             Self.logger.error("Failed to create bookmark: \(error.localizedDescription)")
         }
     }
