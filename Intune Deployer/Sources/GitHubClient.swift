@@ -224,8 +224,8 @@ nonisolated enum GitHubClient {
             if http.statusCode == 404 {
                 throw GitHubError.notFound(
                     token == nil
-                        ? "\(context) was not found on GitHub. If the repository is private, add a personal access token in Settings › GitHub."
-                        : "\(context) was not found on GitHub. Check the name, and that the access token can read this repository."
+                        ? "\(context) wasn’t found on GitHub. If the repository is private, add a personal access token in Settings › GitHub."
+                        : "\(context) wasn’t found on GitHub. Check the name, and that the access token can read this repository."
                 )
             }
             if http.statusCode == 401 {
@@ -239,7 +239,7 @@ nonisolated enum GitHubClient {
         do {
             return try decoder.decode(type, from: data)
         } catch {
-            logger.error("GitHub decode failed for \(context, privacy: .public): \(error.localizedDescription)")
+            logger.error("GitHub decode failed for \(context, privacy: .private): \(error.localizedDescription)")
             throw error
         }
     }

@@ -144,7 +144,7 @@ struct GitHubSourceTests {
 @Suite("GitHub sync, end to end")
 struct GitHubSyncTests {
     /// A zip shaped like GitHub's zipball: one "owner-repo-sha" folder.
-    private static func zipball(files: [String: String]) throws -> Data {
+    static func zipball(files: [String: String]) throws -> Data {
         let work = FileManager.default.temporaryDirectory.appending(path: "IntuneDeployerTests-zipball-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: work) }
         let root = work.appending(path: "example-baseline-abc1234")
@@ -226,5 +226,112 @@ struct GitHubSyncTests {
         #expect(store.items(for: [ids[0]]).count == 1, "the public repository synced without a token")
         #expect(store.scanErrors[ids[1]]?.contains("The saved GitHub token wasn’t used") == true, "\(store.scanErrors[ids[1]] ?? "")")
         #expect(store.scanErrors[ids[1]]?.contains("Keychain couldn’t be read") == true)
+    }
+}
+
+/// GitHub's answers, with the zipball held until the test releases it.
+/// The held answer waits on a background queue, never on the loading thread.
+private final class HeldGitHubProtocol: URLProtocol, @unchecked Sendable {
+    nonisolated struct State: Sendable {
+        var zip = Data()
+        var zipballRequests = 0
+    }
+    static let state = OSAllocatedUnfairLock(initialState: State())
+    static let release = DispatchSemaphore(value: 0)
+
+    static func session(zip: Data) -> URLSession {
+        state.withLock { $0 = State(zip: zip) }
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [HeldGitHubProtocol.self]
+        return URLSession(configuration: configuration)
+    }
+
+    static var zipballRequests: Int { state.withLock { $0.zipballRequests } }
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        let path = request.url?.path ?? ""
+        if path.hasSuffix("/repos/example/baseline") {
+            respond(200, Data(#"{"default_branch":"main"}"#.utf8))
+        } else if path.hasSuffix("/releases") {
+            respond(200, Data("[]".utf8))
+        } else if path.hasSuffix("/zipball/main") {
+            let zip = Self.state.withLock { state in
+                state.zipballRequests += 1
+                return state.zip
+            }
+            DispatchQueue.global().async {
+                Self.release.wait()
+                self.respond(200, zip, contentType: "application/zip")
+            }
+        } else {
+            respond(404, Data(#"{"message":"Not Found"}"#.utf8))
+        }
+    }
+
+    override func stopLoading() {}
+
+    private func respond(_ status: Int, _ body: Data, contentType: String = "application/json") {
+        guard let url = request.url,
+              let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1",
+                                             headerFields: ["Content-Type": contentType]) else { return }
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: body)
+        client?.urlProtocolDidFinishLoading(self)
+    }
+}
+
+@Suite("GitHub sync while it downloads", .serialized)
+struct GitHubSyncHeldTests {
+    @MainActor
+    private func waitUntil(_ condition: () -> Bool) async throws {
+        for _ in 0..<250 where !condition() { try await Task.sleep(for: .milliseconds(20)) }
+    }
+
+    @MainActor
+    @Test("A rescan during a sync keeps the source scanning, doesn't start a second sync, and runs after the sync")
+    func rescanDuringSync() async throws {
+        let session = HeldGitHubProtocol.session(zip: try GitHubSyncTests.zipball(files: ["scripts/hello.sh": Fixtures.plainScript]))
+        let folder = FileManager.default.temporaryDirectory.appending(path: "IntuneDeployerTests-rescan-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = SourceStore(activityLog: ActivityLog(), folder: folder, gitHubSession: session, gitHubToken: { nil })
+        store.addGitHubSource(GitHubSpec(owner: "example", repo: "baseline"))
+        let id = try #require(store.sources.first?.id)
+        try await waitUntil { HeldGitHubProtocol.zipballRequests == 1 }
+        try #require(HeldGitHubProtocol.zipballRequests == 1, "the download is held")
+
+        // e.g. an item edit saved during the download
+        await store.scan(sourceID: id)
+        #expect(store.scanningSourceIDs.contains(id), "still syncing")
+        await store.syncGitHub(sourceID: id)
+        #expect(HeldGitHubProtocol.zipballRequests == 1, "no second sync")
+
+        HeldGitHubProtocol.release.signal()
+        try await waitUntil { !store.scanningSourceIDs.contains(id) }
+        #expect(!store.scanningSourceIDs.contains(id))
+        #expect(store.scanErrors[id] == nil, "\(store.scanErrors[id] ?? "")")
+        #expect(store.items(for: [id]).map(\.relativePath) == ["scripts/hello.sh"])
+    }
+
+    @MainActor
+    @Test("A source removed during its first sync leaves no downloaded content behind")
+    func removedDuringSync() async throws {
+        let session = HeldGitHubProtocol.session(zip: try GitHubSyncTests.zipball(files: ["scripts/hello.sh": Fixtures.plainScript]))
+        let folder = FileManager.default.temporaryDirectory.appending(path: "IntuneDeployerTests-removed-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = SourceStore(activityLog: ActivityLog(), folder: folder, gitHubSession: session, gitHubToken: { nil })
+        store.addGitHubSource(GitHubSpec(owner: "example", repo: "baseline"))
+        let id = try #require(store.sources.first?.id)
+        try await waitUntil { HeldGitHubProtocol.zipballRequests == 1 }
+        try #require(HeldGitHubProtocol.zipballRequests == 1)
+
+        store.removeSource(id: id)
+        HeldGitHubProtocol.release.signal()
+        try await waitUntil { !store.scanningSourceIDs.contains(id) }
+        #expect(!store.scanningSourceIDs.contains(id))
+        let cache = folder.appending(path: "GitHubSources/\(id.uuidString)")
+        #expect(!FileManager.default.fileExists(atPath: cache.path), "the removed source's download is deleted")
     }
 }

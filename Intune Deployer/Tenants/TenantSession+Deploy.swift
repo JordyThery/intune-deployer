@@ -43,7 +43,10 @@ extension TenantSession {
         for item in items where profile.selectedItemIDs.contains(item.id) {
             let earlierIDs = sourceStore.earlierIDs(of: item)
             do {
-                let data = try sourceStore.fileContents(of: item)
+                // an app package is read off the main actor (it can be large)
+                let data = item.type == .app
+                    ? try await sourceStore.loadFileContents(of: item)
+                    : try sourceStore.fileContents(of: item)
                 if item.type == .app {
                     let inspection = await Self.inspectAppPackage(named: item.fileURL.lastPathComponent, data: data)
                     let hash = await Self.packageHash(data)
@@ -96,6 +99,9 @@ extension TenantSession {
             var plan = await Task.detached(priority: .userInitiated) {
                 PlanEngine.makePlan(input: input)
             }.value
+            // a folder matched to an earlier folder's objects by its name
+            let matchedIDs = Set(plan.actions.filter { if case .create = $0.kind { false } else { true } }.map(\.id))
+            plan.notes += sourceStore.reusedFolderNotes(forMatched: selected.map(\.item).filter { matchedIDs.contains($0.id) })
             // Readable names for changed settings; failures fall back to IDs.
             let changes = plan.actions.flatMap(\.settingChanges)
             plan.settingDefinitions = await Self.fetchSettingDefinitions(
@@ -659,7 +665,7 @@ extension TenantSession {
         guard let item = items.first(where: { $0.id == action.id }) else {
             throw PayloadError.unsupportedItem("App file is no longer available")
         }
-        let fileData = try sourceStore.fileContents(of: item)
+        let fileData = try await sourceStore.loadFileContents(of: item)
         // The package Plan inspected, or nothing: a file replaced since then
         // would be uploaded under the inspected bundle version.
         if let package = action.package, await Self.packageHash(fileData) != package.hash {
@@ -741,13 +747,10 @@ extension TenantSession {
     nonisolated static let templateFilterDescription = "Created by Intune Deployer (built-in template)"
 
     private func createGroup(named name: String, profile: TenantProfile, client: Graph.Client) async throws -> String {
-        // mailNickname: ≤64 chars, restricted ASCII set (group-post-groups doc).
-        var nickname = name.components(separatedBy: CharacterSet.alphanumerics.inverted).joined().lowercased()
-        if nickname.isEmpty { nickname = "intunedeployer" }
         let body: [String: Any] = [
             "displayName": name,
             "mailEnabled": false,
-            "mailNickname": String(nickname.prefix(64)),
+            "mailNickname": Self.mailNickname(for: name),
             "securityEnabled": true,
             "groupTypes": [] as [String],
             "description": "\(Self.createdGroupDescription) \(ItemIdentity.profileTag(for: profile.id))",
@@ -757,6 +760,16 @@ extension TenantSession {
             throw PayloadError.unsupportedItem("Graph returned no ID for group “\(name)”")
         }
         return id
+    }
+
+    /// A new group's `mailNickname`: ≤64 characters from a restricted ASCII
+    /// set (group-post-groups doc), so only ASCII letters and digits of the
+    /// name, lowercased; "intunedeployer" when none are left.
+    nonisolated static func mailNickname(for name: String) -> String {
+        let asciiAlphanumerics = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789")
+        let nickname = String(String.UnicodeScalarView(name.unicodeScalars.filter(asciiAlphanumerics.contains)))
+            .lowercased()
+        return nickname.isEmpty ? "intunedeployer" : String(nickname.prefix(64))
     }
 
     nonisolated private static func objectID(from response: Data) -> String? {

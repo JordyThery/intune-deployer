@@ -59,6 +59,7 @@ final class ItemEditStore {
 
     /// Why edits aren't saved (the file couldn't be read); nil when fine.
     var problem: String? { file.problem }
+    var saveProblem: String? { file.saveProblem }
 
     init(storageURL: URL? = nil) {
         // Application Support/Intune Deployer; under the unit tests a temporary folder.

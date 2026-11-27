@@ -90,6 +90,16 @@ nonisolated struct PlannedFilterCreation: Sendable, Identifiable, Hashable {
     /// Rule with variables already substituted.
     let rule: String
     let platform: ItemPlatform
+    /// The rule as the as-built report shows it: "••••" where a variable
+    /// was filled in.
+    let reportRule: String
+
+    init(name: String, rule: String, platform: ItemPlatform, reportRule: String? = nil) {
+        self.name = name
+        self.rule = rule
+        self.platform = platform
+        self.reportRule = reportRule ?? rule
+    }
 }
 
 /// A tenant object carrying the app's identity tag whose item is no longer selected.

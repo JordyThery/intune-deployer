@@ -7,10 +7,12 @@ import OSLog
 /// in JTKit's file storage: pretty-printed with sorted keys, written
 /// atomically. A file that can't be read is copied aside once and never
 /// saved over: until it is fixed, changes stay in memory only and `problem`
-/// says why.
+/// says why. A save that fails (a full disk, a folder that can't be
+/// written) is said in `saveProblem` until a later save succeeds.
 @MainActor
+@Observable
 final class SavedList<Record: Codable> {
-    private static var logger: Logger { Logger(subsystem: "be.jordythery.intune-deployer", category: "SavedList") }
+    @ObservationIgnored private static var logger: Logger { Logger(subsystem: "be.jordythery.intune-deployer", category: "SavedList") }
 
     private let storage: JSONFileConnectionStorage<Record>
     /// What the list holds, e.g. "sources", for the problem's sentence.
@@ -18,6 +20,9 @@ final class SavedList<Record: Codable> {
 
     /// Why changes aren't saved: the file couldn't be read. Nil when fine.
     private(set) var problem: String?
+    /// Why the last change wasn't saved: writing the file failed. Nil once
+    /// a save succeeds.
+    private(set) var saveProblem: String?
 
     var fileURL: URL { storage.fileURL }
 
@@ -46,7 +51,9 @@ final class SavedList<Record: Codable> {
         guard problem == nil else { return }
         do {
             try storage.save(records)
+            saveProblem = nil
         } catch {
+            saveProblem = "The \(name) couldn’t be saved, so the last change is lost when the app quits (\(error.localizedDescription))."
             Self.logger.error("Couldn’t save \(self.storage.fileURL.lastPathComponent, privacy: .public): \(error.localizedDescription)")
         }
     }

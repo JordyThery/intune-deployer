@@ -340,7 +340,7 @@ nonisolated enum AppPackageInspector {
             throw AppInspectionError.timedOut(seconds: Int(timeout.rounded()))
         }
         guard process.terminationStatus == 0 else {
-            logger.error("\(tool, privacy: .public) failed: \(text, privacy: .public)")
+            logger.error("\(tool, privacy: .public) failed: \(text, privacy: .private)")
             throw AppInspectionError.toolFailed(text.trimmingCharacters(in: .whitespacesAndNewlines))
         }
         return text

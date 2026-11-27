@@ -219,7 +219,12 @@ nonisolated enum PlanEngine {
                 for index in intent.targets.indices
                 where intent.targets[index].kind == .include
                     && !intent.targets[index].filterName.trimmingCharacters(in: .whitespaces).isEmpty {
-                    warnings.append("Intune doesn’t support assignment filters on \(item.type.displayName.lowercased())s, so filter “\(intent.targets[index].filterName)” is ignored.")
+                    let types = switch item.type {
+                    case .customAttribute: "custom attributes"
+                    case .assignmentFilter: "assignment filters"
+                    default: "shell scripts"
+                    }
+                    warnings.append("Intune doesn’t support assignment filters on \(types), so filter “\(intent.targets[index].filterName)” is ignored.")
                     intent.targets[index].filterName = ""
                 }
             }
@@ -357,8 +362,13 @@ nonisolated enum PlanEngine {
             ($0.collection.applyOrder, $0.displayName) < ($1.collection.applyOrder, $1.displayName)
         }
         plan.groupsToCreate = groupsToCreate.sorted().map(PlannedGroupCreation.init(name:))
+        // the report shows the template's rule with the variable masked
+        let maskedRule = VariableSubstitution.substitute(
+            BuiltInFilterTemplate.rule,
+            variables: input.profile.variables.mapValues { _ in AsBuiltReport.mask }
+        ).text
         plan.filtersToCreate = templateFilters
-            .map { PlannedFilterCreation(name: $0.key, rule: $0.value.rule, platform: $0.value.platform) }
+            .map { PlannedFilterCreation(name: $0.key, rule: $0.value.rule, platform: $0.value.platform, reportRule: maskedRule) }
             .sorted { $0.name < $1.name }
 
         // Orphans: objects with the app's tag that no selected item matched:
@@ -607,7 +617,7 @@ nonisolated enum PlanEngine {
                     issues.append(PlanIssue(
                         severity: .error,
                         itemName: itemName,
-                        message: "Group “\(name)” does not exist. Enable group creation in the tenant profile, or create it manually."
+                        message: "Group “\(name)” doesn’t exist. Turn on group creation in Baseline Settings, or create the group in Entra."
                     ))
                     return nil
                 }

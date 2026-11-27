@@ -14,7 +14,16 @@ final class SourceStore {
     private(set) var scanResults: [UUID: ScanResult] = [:]
     /// Per-source scan/sync failure message (bookmark broken, download failed, …).
     private(set) var scanErrors: [UUID: String] = [:]
+    /// Sources with a scan or sync running.
     private(set) var scanningSourceIDs: Set<UUID> = []
+    /// Running scans and syncs per source: a source stays in
+    /// `scanningSourceIDs` until the last one ends, so a short rescan
+    /// can't clear the flag while a sync still downloads.
+    @ObservationIgnored private var scanCounts: [UUID: Int] = [:]
+    /// GitHub sources whose sync is running (download, extraction, scan).
+    @ObservationIgnored private var syncingSourceIDs: Set<UUID> = []
+    /// Rescans asked for during a sync: run once the sync has scanned.
+    @ObservationIgnored private var rescanAfterSync: Set<UUID> = []
     /// Newer release tag per GitHub source, when one is available.
     private(set) var availableUpdates: [UUID: String] = [:]
 
@@ -35,6 +44,10 @@ final class SourceStore {
     private let gitHubToken: @MainActor () throws -> String?
     /// GitHub requests go through JTKit's request recorder into the activity log.
     private let gitHub: RequestRecorder
+    /// Local folders added in this launch that took on the identity of an
+    /// earlier folder with the same name (folders are known by name only):
+    /// a Plan that updates their objects says so.
+    @ObservationIgnored private var reusedFolderIdentities: Set<UUID> = []
     /// Monotonic per-source scan counter: only the latest-started scan may
     /// publish results, so an older scan finishing late cannot overwrite a
     /// newer one (e.g. the rescan after saving an item edit).
@@ -74,6 +87,16 @@ final class SourceStore {
         [file.problem, identityFile.problem, edits.problem, platformOverrides.problem].compactMap(\.self)
     }
 
+    /// Why recent changes aren't saved: writing a file failed. Empty when
+    /// the last save of each list succeeded.
+    var saveProblems: [String] {
+        [file.saveProblem, identityFile.saveProblem, edits.saveProblem, platformOverrides.saveProblem].compactMap(\.self)
+    }
+
+    /// Why the folder just picked wasn't added (its bookmark couldn't be
+    /// made); shown as an alert, cleared when it's dismissed.
+    var addFolderError: String?
+
     /// Sources whose items aren't all known: not scanned yet, scanning, or
     /// the last scan or sync failed. Plan doesn't run while a chosen item
     /// may be in one of them.
@@ -101,6 +124,15 @@ final class SourceStore {
         guard !identities.contains(identity) else { return }
         identities.append(identity)
         identityFile.save(identities)
+    }
+
+    /// The Plan's notes for items that update objects deployed from an
+    /// earlier folder with the same name (`reusedFolderIdentities`).
+    func reusedFolderNotes(forMatched items: [InferredItem]) -> [String] {
+        let sourceIDs = Set(items.map(\.sourceID)).intersection(reusedFolderIdentities)
+        return sources.filter { sourceIDs.contains($0.id) }.map {
+            "Items of “\($0.name)” update objects deployed from an earlier folder with the same name: folders are recognized by their name. If this is a different folder, deselect its items or rename the folder before planning."
+        }
     }
 
     /// The identities of the current sources, for a tenant profile export.
@@ -153,16 +185,20 @@ final class SourceStore {
             )
             let name = url.lastPathComponent
             let kind = BaselineSource.Kind.localFolder(bookmark: bookmark)
+            let key = BaselineSource.identityKey(name: name, kind: kind)
+            let hadIdentity = identities.contains { $0.key == key }
             let source = BaselineSource(
-                id: newSourceID(forKey: BaselineSource.identityKey(name: name, kind: kind)),
+                id: newSourceID(forKey: key),
                 name: name,
                 kind: kind,
                 lastKnownPath: url.path
             )
+            if hadIdentity { reusedFolderIdentities.insert(source.id) }
             sources.append(source)
             save()
             Task { await scan(sourceID: source.id) }
         } catch {
+            addFolderError = "“\(url.lastPathComponent)” wasn’t added: macOS couldn’t give the app lasting access to it (\(error.localizedDescription))."
             Self.logger.error("Failed to create bookmark: \(error.localizedDescription)")
         }
     }
@@ -207,6 +243,11 @@ final class SourceStore {
 
     func scan(sourceID: UUID) async {
         guard let source = sources.first(where: { $0.id == sourceID }) else { return }
+        // Its cache is being replaced: the sync scans again when it's done.
+        if syncingSourceIDs.contains(sourceID) {
+            rescanAfterSync.insert(sourceID)
+            return
+        }
         switch source.kind {
         case .localFolder:
             await scanLocalFolder(source)
@@ -221,9 +262,9 @@ final class SourceStore {
         guard case .localFolder(let bookmark) = source.kind,
               let index = sources.firstIndex(where: { $0.id == source.id }) else { return }
 
-        scanningSourceIDs.insert(source.id)
+        beginScanning(source.id)
         scanErrors[source.id] = nil
-        defer { scanningSourceIDs.remove(source.id) }
+        defer { endScanning(source.id) }
 
         do {
             var isStale = false
@@ -251,7 +292,7 @@ final class SourceStore {
             try await runScan(root: url, source: source)
         } catch {
             scanErrors[source.id] = "Scan failed: \(error.localizedDescription)"
-            Self.logger.error("Scan failed for \(source.name, privacy: .public): \(error.localizedDescription)")
+            Self.logger.error("Scan failed for \(source.name, privacy: .private(mask: .hash)): \(error.localizedDescription)")
         }
     }
 
@@ -263,11 +304,16 @@ final class SourceStore {
               let spec = source.gitHubSpec,
               // A sync is already running for this source (e.g. Sync Now
               // chosen twice) — two extractions into one cache would collide.
-              !scanningSourceIDs.contains(sourceID) else { return }
+              !syncingSourceIDs.contains(sourceID) else { return }
 
-        scanningSourceIDs.insert(sourceID)
+        syncingSourceIDs.insert(sourceID)
+        beginScanning(sourceID)
         scanErrors[sourceID] = nil
-        defer { scanningSourceIDs.remove(sourceID) }
+        defer {
+            syncingSourceIDs.remove(sourceID)
+            rescanAfterSync.remove(sourceID)
+            endScanning(sourceID)
+        }
 
         // A Keychain that can't be read doesn't stop the sync: a public
         // repository needs no token. Its problem is shown only when GitHub
@@ -295,8 +341,12 @@ final class SourceStore {
                 recorder: gitHub
             )
 
-            // The source may have been removed or edited during the download.
-            guard let index = sources.firstIndex(where: { $0.id == sourceID }) else { return }
+            // The source may have been removed or edited during the download;
+            // a removed one's downloaded content goes too.
+            guard let index = sources.firstIndex(where: { $0.id == sourceID }) else {
+                try? FileManager.default.removeItem(at: cacheDirectory(for: sourceID))
+                return
+            }
             sources[index].gitHub = GitHubSyncState(
                 syncedTag: release?.tagName,
                 defaultBranch: info.defaultBranch,
@@ -309,19 +359,24 @@ final class SourceStore {
             save()
 
             await scanGitHubCache(sources[index])
+            // an item edit or platform choice saved during the sync
+            while rescanAfterSync.remove(sourceID) != nil,
+                  let current = sources.first(where: { $0.id == sourceID }) {
+                await scanGitHubCache(current)
+            }
         } catch {
             var message = "Sync failed: \(error.localizedDescription)"
             if let tokenProblem, GitHubError.isRefusal(error) {
                 message += " The saved GitHub token wasn’t used: \(tokenProblem)"
             }
             scanErrors[sourceID] = message
-            Self.logger.error("GitHub sync failed for \(source.name, privacy: .public): \(error.localizedDescription)")
+            Self.logger.error("GitHub sync failed for \(source.name, privacy: .private(mask: .hash)): \(error.localizedDescription)")
         }
     }
 
     private func scanGitHubCache(_ source: BaselineSource) async {
-        scanningSourceIDs.insert(source.id)
-        defer { scanningSourceIDs.remove(source.id) }
+        beginScanning(source.id)
+        defer { endScanning(source.id) }
         guard cacheExists(for: source.id) else {
             scanErrors[source.id] = "Not synced yet. Choose Sync Now from the source’s context menu."
             return
@@ -332,6 +387,21 @@ final class SourceStore {
             scanErrors[source.id] = nil
         } catch {
             scanErrors[source.id] = "Scan failed: \(error.localizedDescription)"
+        }
+    }
+
+    private func beginScanning(_ id: UUID) {
+        scanCounts[id, default: 0] += 1
+        scanningSourceIDs.insert(id)
+    }
+
+    private func endScanning(_ id: UUID) {
+        let remaining = (scanCounts[id] ?? 1) - 1
+        if remaining > 0 {
+            scanCounts[id] = remaining
+        } else {
+            scanCounts[id] = nil
+            scanningSourceIDs.remove(id)
         }
     }
 
@@ -423,7 +493,7 @@ final class SourceStore {
             consideredPaths: Set(platforms.keys)
         )
         scanResults[sourceID] = result
-        Self.logger.info("Scanned \(source.name, privacy: .public): \(result.items.count) items, \(result.skipped.count) skipped")
+        Self.logger.info("Scanned \(source.name, privacy: .private(mask: .hash)): \(result.items.count) items, \(result.skipped.count) skipped")
     }
 
     // MARK: - File access
@@ -441,6 +511,27 @@ final class SourceStore {
     /// security-scoped access; the GitHub cache lives in the app's container
     /// and is read directly.
     func originalFileContents(of item: InferredItem) throws -> Data {
+        try Self.read(resolvedFile(of: item))
+    }
+
+    /// The item's content as `fileContents(of:)` gives it, with the file's
+    /// bytes read off the main actor: an app package can be gigabytes on a
+    /// slow disk, and the window keeps responding meanwhile.
+    func loadFileContents(of item: InferredItem) async throws -> Data {
+        if let override = edits.contentOverride(for: item.id) {
+            return override
+        }
+        return try await Self.readInBackground(resolvedFile(of: item))
+    }
+
+    /// Where an item's file is, and the folder whose security scope reading
+    /// it needs (a local folder source).
+    nonisolated struct ResolvedFile: Sendable {
+        let url: URL
+        let securityScope: URL?
+    }
+
+    private func resolvedFile(of item: InferredItem) throws -> ResolvedFile {
         guard let source = sources.first(where: { $0.id == item.sourceID }) else {
             throw CocoaError(.fileNoSuchFile)
         }
@@ -453,16 +544,28 @@ final class SourceStore {
                 relativeTo: nil,
                 bookmarkDataIsStale: &isStale
             )
-            guard folderURL.startAccessingSecurityScopedResource() else {
-                throw CocoaError(.fileReadNoPermission)
-            }
-            defer { folderURL.stopAccessingSecurityScopedResource() }
-            return try Data(contentsOf: folderURL.appending(path: item.relativePath))
+            return ResolvedFile(url: folderURL.appending(path: item.relativePath), securityScope: folderURL)
 
         case .gitHub:
             let root = try gitHubScanRoot(for: source)
-            return try Data(contentsOf: root.appending(path: item.relativePath))
+            return ResolvedFile(url: root.appending(path: item.relativePath), securityScope: nil)
         }
+    }
+
+    nonisolated private static func read(_ file: ResolvedFile) throws -> Data {
+        if let scope = file.securityScope {
+            guard scope.startAccessingSecurityScopedResource() else {
+                throw CocoaError(.fileReadNoPermission)
+            }
+            defer { scope.stopAccessingSecurityScopedResource() }
+            return try Data(contentsOf: file.url)
+        }
+        return try Data(contentsOf: file.url)
+    }
+
+    @concurrent
+    nonisolated private static func readInBackground(_ file: ResolvedFile) async throws -> Data {
+        try read(file)
     }
 
     // MARK: - Derived data

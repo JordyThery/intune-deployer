@@ -217,7 +217,7 @@ struct GraphDiffTests {
         let remote = Data(#"{"settings": [{"a": 1}]}"#.utf8)
         let changes = try GraphDiff.changes(desired: desired, remote: remote)
         #expect(changes.first?.path == "settings")
-        #expect(changes.first?.newValue == "2 item(s)")
+        #expect(changes.first?.newValue == "2 items")
     }
 
     @Test func booleansAreNotConfusedWithNumbers() throws {
@@ -523,6 +523,7 @@ struct PlanEngineTests {
         ))
         #expect(!plan.hasErrors)
         #expect(plan.filtersToCreate.first?.rule.contains("Contoso ADE") == true)
+        #expect(plan.filtersToCreate.first?.reportRule == #"(device.enrollmentProfileName -eq "••••")"#, "the report masks the variable")
     }
 
     @Test func unknownSettingDefinitionsAreErrors() {
