@@ -17,7 +17,7 @@ Shared code and the standards for every app: see JTKit's CLAUDE.md and ROADMAP.m
 - Build releases from the app's own project. Never have the app open in both at once.
 - Only change JTKit or other apps when Jordy asks for them.
 - After merging into main, push main to origin straight away (keep GitHub in sync).
-- The project uses filesystem-synchronized groups: new files under `Intune Deployer/` are picked up automatically. Don't edit `project.pbxproj` by hand, except the version numbers when releasing and the JTKit package version (its `minimumVersion` and `Package.resolved`), which Claude updates itself, resolved from the app's own project against the published JTKit (decided by Jordy on 2026-10-27, as in the other apps); other package references Jordy changes in Xcode.
+- The project uses filesystem-synchronized groups: new files under `Intune Deployer/` are picked up automatically. Don't edit `project.pbxproj` by hand, except the version numbers when releasing and the JTKit package version (its `minimumVersion` and `Package.resolved`), which Claude updates itself, resolved from the app's own project against the published JTKit as in the other apps (decided by Jordy on 2026-10-27, recorded in JamfMigrator's CLAUDE.md); other package references Jordy changes in Xcode.
 
 ## Rules decided by Jordy
 

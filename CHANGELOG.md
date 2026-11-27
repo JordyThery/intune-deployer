@@ -3,8 +3,8 @@
 ## 1.7.1 — 2026-11-27
 
 ### Changed
-- Signing out of a tenant profile also signs out the other profiles that use the same app registration and account. Sign Out and deleting a profile in Settings › Connections now name those profiles before going ahead.
-- Sign Out and deleting a tenant profile wait until a running Apply or Remove Baseline has finished.
+- When you sign out of a tenant profile or delete it, the other profiles that use the same app registration and account now show as signed out too. Sign Out and deleting a profile in Settings › Connections name those profiles first.
+- Sign Out and deleting a tenant profile can’t be used while Apply or Remove Baseline runs.
 - A shell script that isn’t UTF-8 text is listed as skipped, with the reason, instead of failing the Plan.
 - When a folder is added with the name of a folder used before, the Plan says its items update the objects deployed from that earlier folder.
 - App packages are read in the background at Plan and Apply, so the window keeps responding while a large package is read.
