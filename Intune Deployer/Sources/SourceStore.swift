@@ -186,14 +186,15 @@ final class SourceStore {
             let name = url.lastPathComponent
             let kind = BaselineSource.Kind.localFolder(bookmark: bookmark)
             let key = BaselineSource.identityKey(name: name, kind: kind)
-            let hadIdentity = identities.contains { $0.key == key }
+            let earlierIDs = Set(identities.filter { $0.key == key }.map(\.sourceID))
             let source = BaselineSource(
                 id: newSourceID(forKey: key),
                 name: name,
                 kind: kind,
                 lastKnownPath: url.path
             )
-            if hadIdentity { reusedFolderIdentities.insert(source.id) }
+            // it took on an earlier folder's identity (not a new one)
+            if earlierIDs.contains(source.id) { reusedFolderIdentities.insert(source.id) }
             sources.append(source)
             save()
             Task { await scan(sourceID: source.id) }
@@ -365,6 +366,16 @@ final class SourceStore {
                 await scanGitHubCache(current)
             }
         } catch {
+            // removed during the sync: nothing to report, nothing to keep
+            guard let current = sources.first(where: { $0.id == sourceID }) else {
+                try? FileManager.default.removeItem(at: cacheDirectory(for: sourceID))
+                return
+            }
+            // an edit saved during the failed sync still applies to the
+            // content synced before
+            if rescanAfterSync.remove(sourceID) != nil, cacheExists(for: sourceID) {
+                await scanGitHubCache(current)
+            }
             var message = "Sync failed: \(error.localizedDescription)"
             if let tokenProblem, GitHubError.isRefusal(error) {
                 message += " The saved GitHub token wasn’t used: \(tokenProblem)"

@@ -235,6 +235,10 @@ private final class HeldGitHubProtocol: URLProtocol, @unchecked Sendable {
     nonisolated struct State: Sendable {
         var zip = Data()
         var zipballRequests = 0
+        /// Answer the held zipball with a server error.
+        var failsZipball = false
+        /// Hold the zipball until `release` is signaled.
+        var holdsZipball = true
     }
     static let state = OSAllocatedUnfairLock(initialState: State())
     static let release = DispatchSemaphore(value: 0)
@@ -258,13 +262,17 @@ private final class HeldGitHubProtocol: URLProtocol, @unchecked Sendable {
         } else if path.hasSuffix("/releases") {
             respond(200, Data("[]".utf8))
         } else if path.hasSuffix("/zipball/main") {
-            let zip = Self.state.withLock { state in
+            let (zip, fails, holds) = Self.state.withLock { state in
                 state.zipballRequests += 1
-                return state.zip
+                return (state.zip, state.failsZipball, state.holdsZipball)
             }
             DispatchQueue.global().async {
-                Self.release.wait()
-                self.respond(200, zip, contentType: "application/zip")
+                if holds { Self.release.wait() }
+                if fails {
+                    self.respond(500, Data(#"{"message":"Server Error"}"#.utf8))
+                } else {
+                    self.respond(200, zip, contentType: "application/zip")
+                }
             }
         } else {
             respond(404, Data(#"{"message":"Not Found"}"#.utf8))
@@ -333,5 +341,58 @@ struct GitHubSyncHeldTests {
         #expect(!store.scanningSourceIDs.contains(id))
         let cache = folder.appending(path: "GitHubSources/\(id.uuidString)")
         #expect(!FileManager.default.fileExists(atPath: cache.path), "the removed source's download is deleted")
+    }
+
+    @MainActor
+    @Test("A rescan asked for during a sync that fails still runs, on the content synced before")
+    func rescanAfterFailedSync() async throws {
+        let session = HeldGitHubProtocol.session(zip: try GitHubSyncTests.zipball(files: ["scripts/hello.sh": Fixtures.plainScript]))
+        HeldGitHubProtocol.state.withLock { $0.holdsZipball = false }
+        let folder = FileManager.default.temporaryDirectory.appending(path: "IntuneDeployerTests-failed-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = SourceStore(activityLog: ActivityLog(), folder: folder, gitHubSession: session, gitHubToken: { nil })
+        store.addGitHubSource(GitHubSpec(owner: "example", repo: "baseline"))
+        let id = try #require(store.sources.first?.id)
+        try await waitUntil { store.items(for: [id]).count == 1 }
+        try #require(store.items(for: [id]).count == 1)
+
+        // the next sync is held, then fails
+        HeldGitHubProtocol.state.withLock { $0.holdsZipball = true; $0.failsZipball = true }
+        let sync = Task { await store.syncGitHub(sourceID: id) }
+        try await waitUntil { HeldGitHubProtocol.zipballRequests == 2 }
+        try #require(HeldGitHubProtocol.zipballRequests == 2)
+        // a file appears in the synced content (as an edit would change it)
+        let content = folder.appending(path: "GitHubSources/\(id.uuidString)/content")
+        let top = try #require(try FileManager.default.contentsOfDirectory(at: content, includingPropertiesForKeys: nil)
+            .first { !$0.lastPathComponent.hasPrefix(".") })
+        try Data(Fixtures.plainScript.utf8).write(to: top.appending(path: "scripts/second.sh"))
+        await store.scan(sourceID: id)
+
+        HeldGitHubProtocol.release.signal()
+        await sync.value
+        #expect(store.items(for: [id]).count == 2, "the rescan ran after the failed sync")
+        #expect(store.scanErrors[id]?.hasPrefix("Sync failed") == true, "\(store.scanErrors[id] ?? "nil")")
+        #expect(!store.scanningSourceIDs.contains(id))
+    }
+
+    @MainActor
+    @Test("A source removed during a download that then fails leaves no folder and no error behind")
+    func removedDuringFailedSync() async throws {
+        let session = HeldGitHubProtocol.session(zip: Data())
+        HeldGitHubProtocol.state.withLock { $0.failsZipball = true }
+        let folder = FileManager.default.temporaryDirectory.appending(path: "IntuneDeployerTests-removedfail-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = SourceStore(activityLog: ActivityLog(), folder: folder, gitHubSession: session, gitHubToken: { nil })
+        store.addGitHubSource(GitHubSpec(owner: "example", repo: "baseline"))
+        let id = try #require(store.sources.first?.id)
+        try await waitUntil { HeldGitHubProtocol.zipballRequests == 1 }
+        try #require(HeldGitHubProtocol.zipballRequests == 1)
+
+        store.removeSource(id: id)
+        HeldGitHubProtocol.release.signal()
+        try await waitUntil { !store.scanningSourceIDs.contains(id) }
+        #expect(store.scanErrors[id] == nil)
+        let cache = folder.appending(path: "GitHubSources/\(id.uuidString)")
+        #expect(!FileManager.default.fileExists(atPath: cache.path))
     }
 }

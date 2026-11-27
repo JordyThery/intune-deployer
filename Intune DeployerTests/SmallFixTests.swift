@@ -107,5 +107,13 @@ struct FileReadTests {
         #expect(notes.count == 1)
         #expect(notes.first?.contains("earlier folder with the same name") == true)
         #expect(store.reusedFolderNotes(forMatched: []).isEmpty, "only when the Plan matched its items")
+
+        // a second folder with that name while the first is still added: a new identity
+        store.addLocalFolder(at: try makeFolder("Export C"))
+        let third = try #require(store.sources.last)
+        #expect(third.id != store.sources.first?.id)
+        for _ in 0..<250 where store.items(for: [third.id]).isEmpty { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(!store.items(for: [third.id]).isEmpty)
+        #expect(store.reusedFolderNotes(forMatched: store.items(for: [third.id])).isEmpty, "a new identity: nothing to say")
     }
 }
