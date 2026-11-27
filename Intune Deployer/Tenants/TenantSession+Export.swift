@@ -83,11 +83,14 @@ extension TenantSession {
         await withTaskGroup(of: Result<(TenantCollection, Data), FetchFailure>.self) { group in
             for entry in individual {
                 group.addTask {
+                    // One return at the end (swiftlang/swift#93208, Release builds).
+                    let result: Result<(TenantCollection, Data), FetchFailure>
                     do {
-                        return .success((entry.collection, try await fetchOne(entry, client: client)))
+                        result = .success((entry.collection, try await fetchOne(entry, client: client)))
                     } catch {
-                        return .failure(FetchFailure(name: entry.name, message: Stopping.describe(error)))
+                        result = .failure(FetchFailure(name: entry.name, message: Stopping.describe(error)))
                     }
+                    return result
                 }
             }
             for await result in group {

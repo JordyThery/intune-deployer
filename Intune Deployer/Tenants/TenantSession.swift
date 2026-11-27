@@ -303,16 +303,19 @@ final class TenantSession {
         await withTaskGroup(of: (TenantCollection, Result<[TenantObject], any Error>).self) { group in
             for collection in TenantCollection.allCases {
                 group.addTask {
+                    // One return at the end (swiftlang/swift#93208: a child that
+                    // returns from both a do and its catch can miscompile in Release).
+                    let result: Result<[TenantObject], any Error>
                     do {
-                        let objects = try await client.list(
+                        result = .success(try await client.list(
                             TenantObject.self,
                             collection.listPath,
                             version: collection.version
-                        )
-                        return (collection, .success(objects))
+                        ))
                     } catch {
-                        return (collection, .failure(error))
+                        result = .failure(error)
                     }
+                    return (collection, result)
                 }
             }
             for await (collection, result) in group {
