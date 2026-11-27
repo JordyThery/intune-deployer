@@ -1,6 +1,25 @@
 # Changelog
 
-## 1.7.0 (2026-11-03)
+## 1.7.1 — 2026-11-27
+
+### Changed
+- Signing out of a tenant profile also signs out the other profiles that use the same app registration and account. Sign Out and deleting a profile in Settings › Connections now name those profiles before going ahead.
+- Sign Out and deleting a tenant profile wait until a running Apply or Remove Baseline has finished.
+- A shell script that isn’t UTF-8 text is listed as skipped, with the reason, instead of failing the Plan.
+- When a folder is added with the name of a folder used before, the Plan says its items update the objects deployed from that earlier folder.
+- App packages are read in the background at Plan and Apply, so the window keeps responding while a large package is read.
+- Tenant profile names, source names and package tool output are no longer readable in the system log.
+- Clearer wording in several messages.
+
+### Fixed
+- A source being synced from GitHub stays marked as scanning when an item edit or platform change rescans it; the rescan runs once the sync is done.
+- Changes to sources, item edits or platform choices that can’t be saved (for example on a full disk) are now reported, and so is a folder the app can’t keep access to.
+- Missing groups whose names have accented or non-Latin letters are created.
+- A tenant profile set up with a domain name is checked against that domain for every request, including requests started while the first check was still running.
+- The as-built report masks the enrollment profile name in the built-in ADE filter’s rule, and a payload containing backticks can no longer break the report’s layout.
+- A GitHub source removed during its first download leaves no files behind.
+
+## 1.7.0 — 2026-11-03
 
 ### New
 - When Microsoft asks the app to wait before trying again, the wait is shown with a Stop button. Stop ends the wait; Apply and Remove Baseline then send nothing after it. A stopped update, assignment or deletion says it may already have been carried out, in the results and the as-built report.
@@ -25,12 +44,12 @@
 - Remove Baseline can’t be started while a Plan runs, and says so.
 - The tenant check uses the tenant Microsoft reports with each sign-in token.
 
-## 1.6.1 (2026-11-01)
+## 1.6.1 — 2026-11-01
 
 ### Fixed
 - Objects deployed by version 1.5 or earlier are recognized again by Remove Baseline and the orphan list when the tenant profile has no naming prefix and is the only tenant profile for its tenant. The next Apply of each item adds the profile tag.
 
-## 1.6.0 (2026-11-01)
+## 1.6.0 — 2026-11-01
 
 ### New
 - Demo Mode: try the app on “Contoso Intune (Demo)”, a sample tenant inside the app. Plan, Apply, Remove Baseline, tenant export and Preflight run for real against it; nothing is sent to a real tenant.
@@ -77,7 +96,7 @@
 ### Release check
 - The live check requires that a second Apply of an unchanged baseline sends nothing.
 
-## 1.5 (2026-10-23)
+## 1.5.0 — 2026-10-23
 
 ### New
 - Multiple assignment targets: any combination of All devices, All users and groups, each with its own filter and install intent.
@@ -89,7 +108,7 @@
 - A target that can’t be resolved blocks the item’s assignment change instead of applying a partial set.
 - Per-type default assignments support multiple targets and exclusions.
 
-## 1.4 (2026-10-17)
+## 1.4.0 — 2026-10-17
 
 ### New
 - iOS/iPadOS support for Settings Catalog, compliance, custom configuration profiles and assignment filters. `.mobileconfig` profiles default to macOS, with a per-item Platform picker and Set Platform for several items.
@@ -101,7 +120,7 @@
 - iOS Settings Catalog policies no longer fail setting validation.
 - Changing an item’s platform after deployment plans a create, with the old object offered for deletion.
 
-## 1.3 (2026-10-16)
+## 1.3.0 — 2026-10-16
 
 ### New
 - Tenant export: export existing objects from the tenant view as baseline files the app reads back. Read-only fields, the identity tag, the naming prefix and assignments are removed; app packages are skipped and existing files are never overwritten.
@@ -109,7 +128,7 @@
 ### Fixed
 - Custom configuration profiles with a variable in `PayloadDisplayName` get the substituted name in Intune.
 
-## 1.2 (2026-10-15)
+## 1.2.0 — 2026-10-15
 
 ### New
 - Item editing: edit an item’s content (except app packages) inside the app. Edits deploy instead of the file; the source file is never modified. Edits clear themselves when the source catches up and are flagged when it changes differently.
@@ -120,7 +139,7 @@
 - Overlapping scans or syncs of the same source no longer overwrite each other’s results.
 - Hardening: symlinks in downloaded repositories are removed, update URLs are restricted to GitHub over HTTPS, and path traversal is rejected in package metadata and source subfolders.
 
-## 1.1 (2026-10-15)
+## 1.1.0 — 2026-10-15
 
 ### New
 - Multi-selection in the item list, bulk include/exclude and a Selection toolbar menu.
@@ -131,10 +150,10 @@
 ### Fixed
 - Assignment filters are no longer offered on shell scripts and custom attributes, where Intune doesn’t support them; stored ones are dropped at plan time with a warning.
 
-## 1.0.1 (2026-10-15)
+## 1.0.1 — 2026-10-15
 
 - Update checker: the app checks GitHub at most once a day for a newer release (Intune Deployer › Check for Updates…, or off in Settings › Updates).
 
-## 1.0 (2026-10-15)
+## 1.0.0 — 2026-10-15
 
 - First release: deploys macOS configuration to Microsoft Intune from plain files (Settings Catalog JSON, `.mobileconfig` profiles, compliance policies, shell scripts, custom attributes, assignment filters and `.pkg`/`.dmg` apps), with a dry-run Plan, identity tags, one profile per tenant, Preflight, tenant inventory, as-built reports and tenant profile export and import.
