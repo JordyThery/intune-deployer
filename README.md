@@ -7,6 +7,7 @@
 *Populate an Intune tenant without the clicking.*
 
 [![Latest release](https://img.shields.io/github/v/release/JordyThery/intune-deployer?label=release)](https://github.com/JordyThery/intune-deployer/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/JordyThery/intune-deployer/total)](https://github.com/JordyThery/intune-deployer/releases)
 ![macOS 15+](https://img.shields.io/badge/macOS-15%2B-blue)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
@@ -18,6 +19,8 @@ files — Settings Catalog JSON, `.mobileconfig` profiles, compliance policies,
 shell scripts, custom attributes, assignment filters, app packages — pick what
 you want, review a dry-run plan, and apply it to a Microsoft Intune tenant
 through Microsoft Graph. No manifests, no PowerShell.
+
+## Features
 
 - **Dry-run by default.** Nothing is written to a tenant without an explicit
   Apply with a confirmation summary.
@@ -35,10 +38,13 @@ through Microsoft Graph. No manifests, no PowerShell.
 | --- | --- |
 | ![Plan sheet with grouped actions](docs/plan.png) | ![Apply results with as-built export](docs/apply.png) |
 
-Requires macOS 15 or later, and a Microsoft Intune tenant with one app
-registration per tenant (see Setup).
+## Requirements
 
-## Download
+- macOS 15 or later
+- A Microsoft Intune tenant with one app registration per tenant (see
+  [Setup](#setup))
+
+## Installation
 
 Grab the signed and notarized app from the
 [latest release](https://github.com/JordyThery/intune-deployer/releases/latest),
@@ -220,7 +226,7 @@ resolved, the plan reports an error and the existing set is left as it is.
 The tenant profile can also set **default targets per item type** (e.g. all
 shell scripts: all devices); items without their own
 assignment follow it, and an item’s editor can override it or switch back to
-**Type default**. A new target, in an item’s editor or as a type default,
+**Type Default**. A new target, in an item’s editor or as a type default,
 starts as a group still to be named: all devices and all users are always an
 explicit choice. Select several items (⇧/⌘-click, ⌘A) to edit their
 assignments in one place or use the right-click menu; the list header
@@ -355,14 +361,16 @@ The app contacts only:
 - `login.microsoftonline.com` (Microsoft sign-in through MSAL) and
   `graph.microsoft.com` (reading and writing Intune objects);
 - Azure Storage, at the upload address Intune gives for each app package;
-- `api.github.com` and `github.com`, for GitHub sources and the daily update
-  check.
+- `api.github.com`, `github.com` and GitHub’s download hosts
+  (`codeload.github.com` for source archives, `*.githubusercontent.com` for
+  the update zip), for GitHub sources and the daily update check.
 
-Tenant profiles, sources, item edits, platform choices and the GitHub cache
-are stored in `~/Library/Containers/be.jordythery.intune-deployer/Data/Library/Application Support/Intune Deployer`.
+Tenant profiles, sources and their identities (`source-identities.json`),
+item edits, platform choices and the GitHub cache are stored in `~/Library/Containers/be.jordythery.intune-deployer/Data/Library/Application Support/Intune Deployer`.
 The GitHub token is in the Keychain (service
 `be.jordythery.intune-deployer.github`); Microsoft sign-ins are kept by MSAL
-in the Keychain.
+in the Keychain. A saved file the app can’t read is kept beside it as
+`<file>.unreadable-<date>` and never saved over.
 
 ## Building from source
 
@@ -374,9 +382,14 @@ in the Keychain.
 
 The app’s only package dependency is
 [JTKit](https://github.com/JordyThery/JTKit), the shared package of these
-apps. Resolving it also downloads Microsoft’s MSAL, which JTKit uses for
-Intune sign-in; this app links and ships it for that sign-in (see
-[THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)).
+apps.
+
+## Credits
+
+Microsoft Intune sign-in uses Microsoft’s
+[MSAL](https://github.com/AzureAD/microsoft-authentication-library-for-objc)
+(Microsoft Authentication Library), which JTKit depends on; this app links and
+ships it (see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)).
 
 ## Support
 

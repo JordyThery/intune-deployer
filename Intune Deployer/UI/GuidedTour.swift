@@ -36,7 +36,7 @@ enum IntuneDeployerTour {
                  text: "The checkboxes decide what is deployed to the tenant in use; highlighting rows is separate. Use ⇧/⌘-click or ⌘A to work on many items at once, the header checkbox or the Selection menu to include or exclude everything shown, and search or the type and platform filters to narrow the list.",
                  anchorID: .items),
         TourStep(title: "5 · Item details",
-                 text: "The detail column shows what was detected and why, the variables a file uses, a preview, and the item’s assignments — all devices, all users or groups, with optional filters, plus excluded groups. “Type default” follows the tenant profile; selecting several items edits them all at once.",
+                 text: "The detail column shows what was detected and why, the variables a file uses, a preview, and the item’s assignments — all devices, all users or groups, with optional filters, plus excluded groups. “Type Default” follows the tenant profile; selecting several items edits them all at once.",
                  anchorID: .detail),
         TourStep(title: "6 · Plan, then Apply",
                  text: "Plan (⌘P) is a dry run: it reads the tenant and shows creates, update diffs (Settings Catalog changes by setting name, with the raw JSON one click away), unchanged items, warnings and errors — nothing is written until you confirm Apply. Objects the app created but you no longer select are deleted only when explicitly ticked.",
