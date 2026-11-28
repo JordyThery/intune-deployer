@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.7.1 — 2026-11-27
+## 1.7.1 — 2026-11-28
 
 ### Changed
 - When you sign out of a tenant profile or delete it, the other profiles that use the same app registration and account now show as signed out too. Sign Out and deleting a profile in Settings › Connections name those profiles first.
