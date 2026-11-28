@@ -111,6 +111,14 @@ struct SidebarView: View {
                 store.addLocalFolder(at: url)
             }
         }
+        .alert("Folder Not Added", isPresented: Binding(
+            get: { store.addFolderError != nil },
+            set: { if !$0 { store.addFolderError = nil } }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(store.addFolderError ?? "")
+        }
         .sheet(isPresented: $isAddingGitHubSource) {
             GitHubSourceEditorView()
         }

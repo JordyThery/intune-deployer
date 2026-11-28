@@ -29,7 +29,7 @@ nonisolated enum JSONInference {
             return .skip(reason: "Not valid JSON")
         }
         guard let dict = object as? [String: Any] else {
-            return .skip(reason: "Top-level JSON is not an object")
+            return .skip(reason: "Top-level JSON isn’t an object")
         }
 
         let displayName = (dict["name"] as? String) ?? (dict["displayName"] as? String)

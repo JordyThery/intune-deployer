@@ -187,7 +187,7 @@ struct IdentityAndTokenTests {
         #expect(ItemIdentity.shortID(inDescription: "no tag here") == nil)
     }
 
-    @Test func legacyGWTagIsStillRecognised() {
+    @Test func legacyGWTagIsStillRecognized() {
         // Objects deployed by early builds carry [gw:…]; matching must keep
         // working so re-runs update instead of duplicating them.
         #expect(ItemIdentity.shortID(inDescription: "x [gw:642ff2f5]") == "642ff2f5")

@@ -4,8 +4,8 @@ import Foundation
 /// into an `InferredItem` — no manifests, the file itself is the truth.
 nonisolated enum InferenceEngine {
     /// Scans `root` and returns inferred items plus skipped files with reasons.
-    /// `sourceID` feeds the stable item identity. Hidden files (including the
-    /// app-managed .baseline.json) and bundle contents are skipped.
+    /// `sourceID` feeds the stable item identity. Hidden files and bundle
+    /// contents are skipped.
     /// `overrides` maps relative paths to in-app edited content, classified
     /// instead of the file on disk; `platformOverrides` maps relative paths
     /// to the user's platform choice for `.mobileconfig` profiles.
@@ -150,8 +150,13 @@ nonisolated enum InferenceEngine {
             }
 
         case "sh", "zsh":
-            guard let text = fileData().flatMap(decodeText) else {
-                return .skip(reason: "Couldn’t read the file as text.")
+            guard let data = fileData() else {
+                return .skip(reason: "Couldn’t read the file.")
+            }
+            // Deployed as UTF-8 only (PayloadBuilder), so skipped here rather
+            // than failing the Plan later.
+            guard let text = String(data: data, encoding: .utf8) else {
+                return .skip(reason: "Not UTF-8 text. Save the script as UTF-8 to deploy it.")
             }
             let directive = ScriptDirective.parse(scriptText: text)
             let tokens = TokenScanner.tokens(in: text)
@@ -237,10 +242,5 @@ nonisolated enum InferenceEngine {
                 .replacingOccurrences(of: "_", with: "")
             return normalized.contains("customattribute")
         }
-    }
-
-    private static func decodeText(_ data: Data) -> String? {
-        String(data: data, encoding: .utf8)
-            ?? String(data: data, encoding: .isoLatin1)
     }
 }

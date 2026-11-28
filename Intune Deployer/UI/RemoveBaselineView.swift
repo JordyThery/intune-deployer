@@ -43,11 +43,11 @@ struct RemoveBaselineView: View {
             } else {
                 Form {
                     Text("""
-                    This deletes the objects this tenant profile deployed (its profile tag; for \
-                    older objects, its naming prefix, or without a prefix when it’s the only \
-                    tenant profile for this tenant), the template filters it created and \
-                    its empty groups. Other profiles’ objects and untagged objects are never \
-                    touched. This can’t be undone.
+                    This deletes the objects this tenant profile deployed, the template filters \
+                    it created and its empty groups. Older objects without a profile tag are \
+                    matched by naming prefix or, without a prefix, only when this is the only \
+                    profile for the tenant. Other profiles’ objects and untagged objects are \
+                    never touched. This can’t be undone.
                     """)
                     .font(.callout)
 

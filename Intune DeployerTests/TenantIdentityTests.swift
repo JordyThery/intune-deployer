@@ -2,6 +2,7 @@ import Foundation
 import JTKit
 import JTKitMSAL
 import JTKitTestSupport
+import os
 import Testing
 @testable import Intune_Deployer
 
@@ -306,5 +307,60 @@ struct InventoryExportTests {
         #expect(text.contains("com.apple.dock_autohide"), "the settings are merged into the policy")
         #expect(!text.contains("IntuneDeployer"), "no tags in exported files")
         #expect(!text.contains("[LAB]"), "no naming prefix in exported files")
+    }
+}
+
+/// Holds async callers until opened.
+private actor Gate {
+    private var isOpen = false
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+
+    func wait() async {
+        if isOpen { return }
+        await withCheckedContinuation { waiters.append($0) }
+    }
+
+    func open() {
+        isOpen = true
+        waiters.forEach { $0.resume() }
+        waiters = []
+    }
+}
+
+@Suite("A domain is confirmed once its check passed")
+struct DomainConfirmationTests {
+    @MainActor
+    @Test("A client asked while another one's domain check runs checks the domain too")
+    func concurrentCallersBothCheck() async throws {
+        let server = MockServer { request in
+            if request.path.hasSuffix("/organization") {
+                // the domain isn't one of this tenant's
+                return .json(200, json(["value": [["id": tenantA, "verifiedDomains": [["name": "other.example"]]]]]))
+            }
+            return .json(200, #"{"value":[]}"#)
+        }
+        let folder = FileManager.default.temporaryDirectory.appending(path: "IntuneDeployerTests-domain-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let guardLog = TestRun.AttemptLog(fileURL: folder.appending(path: "guard.jsonl"))
+        let gate = Gate()
+        let tokenCalls = OSAllocatedUnfairLock(initialState: 0)
+        // the second token is the first caller's organization read: held
+        let session = TenantSession(auth: AuthManager(underTest: .refuseAll(guardLog)), activityLog: ActivityLog(),
+                                    realTenantSession: server.session, tokenProvider: { _, _, _ in
+                                        let call = tokenCalls.withLock { $0 += 1; return $0 }
+                                        if call == 2 { await gate.wait() }
+                                        return token(tid: tenantA)
+                                    })
+        let profile = TenantProfile(displayName: "Lab", clientID: "c", tenantID: domainA)
+
+        let first = Task { try await session.checkedClient(for: profile, scopes: GraphScopes.tenantRead) }
+        try await waitUntil { tokenCalls.withLock { $0 } == 2 }
+        // the first caller now waits inside its domain check
+        await #expect(throws: (any Error).self, "the second caller checked the domain too") {
+            _ = try await session.checkedClient(for: profile, scopes: GraphScopes.tenantRead)
+        }
+        await gate.open()
+        await #expect(throws: (any Error).self) { _ = try await first.value }
+        #expect(server.requests.filter { $0.path.hasSuffix("/organization") }.count == 2)
     }
 }

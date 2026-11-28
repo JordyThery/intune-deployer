@@ -8,7 +8,7 @@ import Testing
 @Suite("Acknowledgements")
 struct AcknowledgementsTests {
     /// The license shown in About must be the one in THIRD-PARTY-NOTICES.md, unchanged.
-    @Test func licenceMatchesThirdPartyNotices() throws {
+    @Test func licenseMatchesThirdPartyNotices() throws {
         let repository = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent()
             .deletingLastPathComponent()

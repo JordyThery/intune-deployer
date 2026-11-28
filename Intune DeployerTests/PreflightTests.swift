@@ -148,7 +148,7 @@ struct PreflightTests {
     func adeTokens() async throws {
         let body = #"""
         {"value":[
-          {"id":"a","appleIdentifier":"abm@contoso.example","tokenExpirationDateTime":"\#(Self.date(inDays: 10))"},
+          {"id":"a","appleIdentifier":"ade@contoso.example","tokenExpirationDateTime":"\#(Self.date(inDays: 10))"},
           {"id":"b","tokenExpirationDateTime":"\#(Self.date(inDays: -1))"},
           {"id":"c","tokenName":"No expiry"}
         ]}
@@ -156,7 +156,7 @@ struct PreflightTests {
         let (checks, _) = await run(["deviceManagement/depOnboardingSettings": .json(200, body)])
         #expect(checks.filter { $0.id.hasPrefix("ade") }.map(\.id) == ["ade-a", "ade-b", "ade-c"])
         let first = try check("ade-a", in: checks)
-        #expect(first.title == "ADE token \u{201C}abm@contoso.example\u{201D}")
+        #expect(first.title == "ADE token \u{201C}ade@contoso.example\u{201D}")
         #expect(first.status == .warning)
         let second = try check("ade-b", in: checks)
         #expect(second.title == "ADE token \u{201C}b\u{201D}")

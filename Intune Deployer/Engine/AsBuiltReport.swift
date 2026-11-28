@@ -63,7 +63,7 @@ nonisolated enum AsBuiltReport {
                 lines.append("- Entra security group **\(mdEscape(group.name))**")
             }
             for filter in input.plan.filtersToCreate {
-                lines.append("- Assignment filter **\(mdEscape(filter.name))** — rule: `\(filter.rule.replacingOccurrences(of: "`", with: "'"))`")
+                lines.append("- Assignment filter **\(mdEscape(filter.name))** — rule: `\(filter.reportRule.replacingOccurrences(of: "`", with: "'"))`")
             }
             lines.append("")
         }
@@ -88,9 +88,13 @@ nonisolated enum AsBuiltReport {
             }
             lines.append("<details><summary>Settings payload</summary>")
             lines.append("")
-            lines.append("```json")
-            lines.append(payloadText(action))
-            lines.append("```")
+            // a fence longer than any backtick run in the payload, so a
+            // value with backticks can't end it early
+            let payload = payloadText(action)
+            let fence = codeFence(for: payload)
+            lines.append("\(fence)json")
+            lines.append(payload)
+            lines.append(fence)
             lines.append("")
             lines.append("</details>")
             lines.append("")
@@ -105,6 +109,18 @@ nonisolated enum AsBuiltReport {
         }
         lines.append("")
         return lines.joined(separator: "\n")
+    }
+
+    /// A Markdown code fence longer than the longest run of backticks in
+    /// `text` (at least three).
+    static func codeFence(for text: String) -> String {
+        var longest = 0
+        var run = 0
+        for character in text {
+            run = character == "`" ? run + 1 : 0
+            longest = max(longest, run)
+        }
+        return String(repeating: "`", count: max(3, longest + 1))
     }
 
     /// Baseline-controlled text in the Markdown report: neutralize inline
@@ -135,7 +151,7 @@ nonisolated enum AsBuiltReport {
                 body += "<li>Entra security group <strong>\(escape(group.name))</strong></li>"
             }
             for filter in input.plan.filtersToCreate {
-                body += "<li>Assignment filter <strong>\(escape(filter.name))</strong> — rule: <code>\(escape(filter.rule))</code></li>"
+                body += "<li>Assignment filter <strong>\(escape(filter.name))</strong> — rule: <code>\(escape(filter.reportRule))</code></li>"
             }
             body += "</ul>"
         }

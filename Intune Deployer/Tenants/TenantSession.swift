@@ -143,9 +143,14 @@ final class TenantSession {
     /// profile with a verified domain, the tenant confirmed for that domain
     /// (`checkedClient`). Otherwise the request fails and nothing is sent.
     func client(for profile: TenantProfile, scopes: [String] = GraphScopes.tenantRead) -> Graph.Client {
+        client(for: profile, scopes: scopes, expecting: profile.isDemo ? nil : expectedTenantID(for: profile))
+    }
+
+    /// The client of `client(for:scopes:)`, its tokens checked against
+    /// `expected` (nil: not checked, the demo tenant).
+    private func client(for profile: TenantProfile, scopes: [String], expecting expected: String?) -> Graph.Client {
         let auth = auth
         let provider = tokenProvider
-        let expected = profile.isDemo ? nil : expectedTenantID(for: profile)
         let tokens = MicrosoftTokenSource { @MainActor forceRefresh in
             let token = if let provider {
                 IssuedToken(accessToken: try await provider(profile, scopes, forceRefresh), tenantID: nil)
@@ -198,23 +203,21 @@ final class TenantSession {
             try await auth.token(profile: profile, scopes: scopes)
         }
         guard let tokenTenant = TenantCheck.tenantID(of: token) else { throw TenantCheck.Failure.unreadable }
-        confirmedTenantIDs["\(profile.id)|\(tenant)"] = tokenTenant
-        let checking = client(for: profile, scopes: scopes)
+        // Checked against this token's tenant; it counts as confirmed only
+        // once the domain check below passed, so a caller arriving meanwhile
+        // confirms it too instead of skipping the check.
+        let checking = client(for: profile, scopes: scopes, expecting: tokenTenant)
         nonisolated struct Organization: Decodable, Sendable {
             nonisolated struct Domain: Decodable, Sendable { let name: String }
             let id: String
             let verifiedDomains: [Domain]?
         }
-        do {
-            let organizations = try await checking.list(Organization.self, "organization?$select=id,verifiedDomains", version: .v1)
-            guard let organization = organizations.first, organization.id.lowercased() == tokenTenant,
-                  organization.verifiedDomains?.contains(where: { $0.name.lowercased() == tenant }) == true else {
-                throw TenantCheck.Failure.domainNotInTenant(domain: profile.tenantID, profile: profile.displayName)
-            }
-        } catch {
-            confirmedTenantIDs["\(profile.id)|\(tenant)"] = nil
-            throw error
+        let organizations = try await checking.list(Organization.self, "organization?$select=id,verifiedDomains", version: .v1)
+        guard let organization = organizations.first, organization.id.lowercased() == tokenTenant,
+              organization.verifiedDomains?.contains(where: { $0.name.lowercased() == tenant }) == true else {
+            throw TenantCheck.Failure.domainNotInTenant(domain: profile.tenantID, profile: profile.displayName)
         }
+        confirmedTenantIDs["\(profile.id)|\(tenant)"] = tokenTenant
         onTenantConfirmed?(profile, tokenTenant)
         return checking
     }
@@ -303,16 +306,19 @@ final class TenantSession {
         await withTaskGroup(of: (TenantCollection, Result<[TenantObject], any Error>).self) { group in
             for collection in TenantCollection.allCases {
                 group.addTask {
+                    // One return at the end (swiftlang/swift#93208: a child that
+                    // returns from both a do and its catch can miscompile in Release).
+                    let result: Result<[TenantObject], any Error>
                     do {
-                        let objects = try await client.list(
+                        result = .success(try await client.list(
                             TenantObject.self,
                             collection.listPath,
                             version: collection.version
-                        )
-                        return (collection, .success(objects))
+                        ))
                     } catch {
-                        return (collection, .failure(error))
+                        result = .failure(error)
                     }
+                    return (collection, result)
                 }
             }
             for await (collection, result) in group {

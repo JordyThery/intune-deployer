@@ -23,7 +23,7 @@ struct ApplyDeletionsConfirmation: View {
             Label(title, systemImage: "exclamationmark.triangle.fill")
                 .symbolRenderingMode(.multicolor)
                 .font(.headline)
-            Text("Changes are written to the tenant through Microsoft Graph and are not undone automatically.")
+            Text("Changes are written to the tenant through Microsoft Graph and aren’t undone automatically.")
                 .font(.callout)
             Text(ApplyConfirmation.deletionLine(deletions: deletions, tenant: tenant))
                 .font(.callout.bold())

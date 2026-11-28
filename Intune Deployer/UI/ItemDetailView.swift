@@ -63,7 +63,7 @@ struct ItemDetailView: View {
             Button("Revert", role: .destructive) { revertEdit() }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("The in-app edit is discarded; the file’s content deploys again. Objects already in a tenant are not changed until the next Apply.")
+            Text("The in-app edit is discarded; the file’s content deploys again. Objects already in a tenant aren’t changed until the next Apply.")
         }
     }
 
