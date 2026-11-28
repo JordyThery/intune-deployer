@@ -99,7 +99,7 @@ Stays in the app: the plan and apply engine, diffing, identity tags, payloads, a
 
 ## Releasing
 
-1. Bump `MARKETING_VERSION` and `CURRENT_PROJECT_VERSION` (both app configurations). Update the JTKit package version first if needed. The app is on JTKit 1.13.1 (minimum 1.13.1) since 1.7.1, with its own task-group children rewritten for swiftlang/swift#93208 (a child returns once, after its `do`/`catch`; Release builds only): keep that shape in new task groups, and after a JTKit move build in Release and load the tenant inventory and Export several times in Demo Mode.
+1. Bump `MARKETING_VERSION` and `CURRENT_PROJECT_VERSION` (both app configurations). Update the JTKit package version first if needed. The app is on JTKit 1.13.2 (minimum 1.13.2) since 1.7.1, with its own task-group children rewritten for swiftlang/swift#93208 (a child returns once, after its `do`/`catch`; Release builds only): keep that shape in new task groups, and after a JTKit move build in Release and load the tenant inventory and Export several times in Demo Mode.
 2. Keep `THIRD-PARTY-NOTICES.md` in line with JTKit's MSAL version (a test checks it).
 3. Follow the release gate in JTKit/ROADMAP.md (release check, design review, code review, Jordy's check by hand).
 4. Commit, tag `vX.Y.Z`, create a draft GitHub release with short, professional notes. Release notes (CHANGELOG entries and GitHub release notes) are for the end user: professional and concise, saying what changed for them, and never mentioning the release check, reviews, tests, test targets, AI tools, JTKit step numbers or how a problem was found (decided by Jordy on 2026-11-01).
