@@ -79,6 +79,7 @@ Stays in the app: the plan and apply engine, diffing, identity tags, payloads, a
 - App upload: content version → file (`manifest: null`) → poll `azureStorageUriRequestSuccess` → 6 MiB blocks + block list (`renewUpload` when the SAS expires) → commit with encryption info → poll `commitFileSuccess` → PATCH `committedContentVersion` → wait for `publishingState == published` before `/assign`. Content is re-uploaded only when bundle version, build number, file name or (for `.ipa`) provisioning expiry changes. The commit body holds the encryption key: never recorded (JTKit).
 - Retries follow JTKit's rules. Waits before a retry show with Stop (`TenantSession.waits`, JTKit's `RequestWaits`, `RequestWaitsBar`); a stop is "Stopped before it finished." (`Stopping`), and Apply and Remove Baseline send nothing after it. Updates, `/assign`, `scheduleActionsForRules` and deletes are safe to repeat; creates never are (a new Plan finds a created object by its tag).
 - MSAL: consent sheets must anchor to the key window (now handled in `JTKitMSAL`); scopes are asked step by step (read at sign-in, write at first Apply, `Group.ReadWrite.All` only when group creation is on).
+- The README's Permissions table moves with the code, in the same commit, whenever a Graph permission is added, removed or renamed in `GraphScopes`; the unit test `ReadmePermissionsTests` checks it.
 - What this app waits for from Apple, Jamf or Microsoft, or must recheck: see WATCHLIST.md.
 
 ## Swift and testing gotchas

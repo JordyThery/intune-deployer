@@ -99,21 +99,8 @@ incrementally and need admin consent on first use.
 
 ### 2. Graph permissions
 
-All permissions are **delegated** (the app acts as the signed-in user; what it
-can do is the intersection of these scopes and the user’s Intune RBAC role).
-
-| Scope | Used for | When requested |
-| --- | --- | --- |
-| `User.Read` | Identifying the signed-in account | Sign-in |
-| `DeviceManagementConfiguration.Read.All` | Reading profiles, compliance, filters, Settings Catalog | Sign-in |
-| `DeviceManagementScripts.Read.All` | Reading shell scripts and custom attributes | Sign-in |
-| `DeviceManagementServiceConfig.Read.All` | Preflight: MDM authority, APNs certificate, ADE tokens | Sign-in |
-| `DeviceManagementApps.Read.All` | Reading apps | Sign-in |
-| `Group.Read.All` | Resolving assignment group names | First Plan |
-| `DeviceManagementConfiguration.ReadWrite.All` | Creating/updating profiles, compliance, filters | First Apply |
-| `DeviceManagementScripts.ReadWrite.All` | Creating/updating scripts and custom attributes | First Apply |
-| `DeviceManagementApps.ReadWrite.All` | Creating/updating apps and uploading content | First Apply |
-| `Group.ReadWrite.All` | Creating missing static groups (opt-in per profile); deleting empty groups the profile created on Remove Baseline | First Apply with group creation enabled, or Remove Baseline when it deletes groups |
+The Microsoft Graph permissions the app asks for, and when, are listed under
+[Permissions](#permissions).
 
 ### 3. Baseline sources
 
@@ -383,6 +370,31 @@ in the Keychain. A saved file the app can’t read is kept beside it as
 The app’s only package dependency is
 [JTKit](https://github.com/JordyThery/JTKit), the shared package of these
 apps.
+
+## Permissions
+
+All permissions are **delegated** Microsoft Graph permissions of the tenant’s
+app registration (Entra admin center › **App registrations** › **API
+permissions**); an admin grants consent, ahead of time or on first use. The
+app acts as the signed-in user, so what it can do is also limited by that
+user’s Intune role. The read permissions are asked for at sign-in,
+`Group.Read.All` at the first Plan and the write permissions at the first
+Apply. `Group.ReadWrite.All` is only asked for when a profile creates missing
+groups or Remove Baseline deletes groups the profile created; without it, a
+missing assignment group is a plan error.
+
+| Permission | Needed for | Endpoint |
+|---|---|---|
+| `User.Read` (Delegated) | **Required.** Identifying the signed-in account and its tenant | `GET v1.0/me`, `GET v1.0/organization` |
+| `DeviceManagementConfiguration.Read.All` (Delegated) | **Required.** Reading Settings Catalog, custom configuration and compliance policies, and filters | `GET beta/deviceManagement/configurationPolicies`, `GET …/assignmentFilters` |
+| `DeviceManagementScripts.Read.All` (Delegated) | **Required.** Reading shell scripts and custom attributes | `GET beta/deviceManagement/deviceShellScripts`, `GET …/deviceCustomAttributeShellScripts` |
+| `DeviceManagementApps.Read.All` (Delegated) | **Required.** Reading apps | `GET beta/deviceAppManagement/mobileApps` |
+| `DeviceManagementServiceConfig.Read.All` (Delegated) | **Required.** Preflight: MDM authority, Apple push certificate and ADE tokens | `GET v1.0/deviceManagement/applePushNotificationCertificate`, `GET beta/…/depOnboardingSettings` |
+| `Group.Read.All` (Delegated) | **Required.** Plan and Apply: finding assignment groups by name | `GET v1.0/groups?$filter=…` |
+| `DeviceManagementConfiguration.ReadWrite.All` (Delegated) | **Required.** Apply: creating, updating, assigning and deleting profiles, compliance policies and filters | `POST beta/deviceManagement/configurationPolicies`, `POST …/{id}/assign` |
+| `DeviceManagementScripts.ReadWrite.All` (Delegated) | **Required.** Apply: creating, updating, assigning and deleting shell scripts and custom attributes | `POST beta/deviceManagement/deviceShellScripts`, `POST …/{id}/assign` |
+| `DeviceManagementApps.ReadWrite.All` (Delegated) | **Required.** Apply: creating, updating, assigning and deleting apps, and uploading their content | `POST beta/deviceAppManagement/mobileApps`, `POST …/contentVersions/{id}/files` |
+| `Group.ReadWrite.All` (Delegated) | Optional. Creating missing static groups (when the profile allows it); deleting empty groups the profile created on Remove Baseline | `POST v1.0/groups`, `DELETE v1.0/groups/{id}` |
 
 ## Credits
 
