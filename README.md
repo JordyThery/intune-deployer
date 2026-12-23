@@ -100,14 +100,10 @@ Microsoft Entra role Intune Administrator, which covers everything. The first
 sign-in, the first Plan and the first Apply each ask for more Microsoft Graph
 permissions; someone who can grant admin consent for the tenant has to approve
 them once, in that prompt or ahead of time under **API permissions** of the
-app registration.
+app registration. The permissions, and when each is asked for, are listed
+under [Permissions](#permissions).
 
-### 2. Graph permissions
-
-The Microsoft Graph permissions the app asks for, and when, are listed under
-[Permissions](#permissions).
-
-### 3. Baseline sources
+### 2. Baseline sources
 
 Add a **local folder** or **any GitHub repository** (owner/repo, optional
 subfolder, optional release tag prefix such as `macos-v`). GitHub sources
@@ -212,32 +208,39 @@ unless the tenant profile defines a variable with exactly that name.
 
 ### Assignments
 
-Per item and per tenant: leave unchanged, or one or more targets — all
-devices, all users, or a static Microsoft Entra group resolved by display name
-(optionally created on Apply when enabled in the profile). Groups can also be
-**excluded**; exclusions take precedence in Intune and can’t carry a filter.
-Including and excluding the same group is a plan error. Applying an item’s
-assignments replaces the full set in Intune; if any target can’t be
-resolved, the plan reports an error and the existing set is left as it is.
-The tenant profile can also set **default targets per item type** (e.g. all
-shell scripts: all devices); items without their own
-assignment follow it, and an item’s editor can override it or switch back to
-**Type Default**. A new target, in an item’s editor or as a type default,
-starts as a group still to be named: all devices and all users are always an
-explicit choice. Select several items (⇧/⌘-click, ⌘A) to edit their
-assignments in one place or use the right-click menu; the list header
-checkbox and the **Selection** toolbar menu include or exclude everything
-currently shown. Included targets can carry an include/exclude assignment filter
-(except on shell scripts and custom attributes: Intune doesn’t support
-filters there, so the app hides the fields and plans them without one). A
-filter’s platform must match the item’s; built-in ADE filter templates are
-available per platform, created from
-`(device.enrollmentProfileName -eq "{{EnrollmentProfileName}}")`.
-The app warns when a dynamic device group is used — delivery of
-enrollment-critical policies may be delayed past Await Configuration.
-App assignments install as **Required** by default; choose **Available in
-Company Portal** in the assignment editor for self-service installs
-(user assignments only).
+Assignments are set per item and per tenant profile.
+
+- **Targets:** leave unchanged, or one or more of all devices, all users, or a
+  static Microsoft Entra group resolved by display name (optionally created on
+  Apply when enabled in the profile).
+- **Exclusions:** groups can also be excluded; exclusions take precedence in
+  Intune and can’t carry a filter. Including and excluding the same group is a
+  plan error.
+- **What Apply replaces:** applying an item’s assignments replaces the full set
+  in Intune; if any target can’t be resolved, the plan reports an error and
+  the existing set is left as it is.
+- **Type defaults:** the tenant profile can set default targets per item type
+  (e.g. all shell scripts: all devices). Items without their own assignment
+  follow it, and an item’s editor can override it or switch back to
+  **Type Default**. A new target, in an item’s editor or as a type default,
+  starts as a group still to be named: all devices and all users are always an
+  explicit choice.
+- **Several items at once:** select several items (⇧/⌘-click, ⌘A) to edit
+  their assignments in one place, or use the right-click menu; the list
+  header checkbox and the **Selection** toolbar menu include or exclude
+  everything currently shown.
+- **Filters:** included targets can carry an include/exclude assignment filter
+  (except on shell scripts and custom attributes: Intune doesn’t support
+  filters there, so the app hides the fields and plans them without one). A
+  filter’s platform must match the item’s; built-in ADE filter templates are
+  available per platform, created from
+  `(device.enrollmentProfileName -eq "{{EnrollmentProfileName}}")`.
+- **Dynamic groups:** the app warns when a dynamic device group is used —
+  delivery of enrollment-critical policies may be delayed past Await
+  Configuration.
+- **Required or Available:** app assignments install as **Required** by
+  default; choose **Available in Company Portal** in the assignment editor for
+  self-service installs (user assignments only).
 
 ### Apps (.pkg / .dmg / .ipa)
 
@@ -308,14 +311,16 @@ and release tag are shown with every item.
   show their definition ID.
 - Orphaned objects (tagged but no longer selected) are only deleted when
   explicitly ticked, and only the tenant profile’s own objects are listed.
-  Objects deployed before profile tags count as the profile’s when their name
-  carries its naming prefix, or, without a prefix, when it is the only tenant
-  profile for its tenant (Plan and Remove Baseline say when that can’t be
-  decided yet because a tenant ID isn’t known). Tenants are compared by the tenant ID Microsoft’s
-  sign-in names, so a profile with the tenant’s domain and one with its
-  tenant ID count as the same tenant; a profile with a domain that hasn’t
-  signed in yet counts as possibly the same. With two or more deletions ticked, Apply asks you
-  to type the number of deletions first.
+  - **Objects from before profile tags** count as the profile’s when their
+    name carries its naming prefix, or, without a prefix, when it is the only
+    tenant profile for its tenant (Plan and Remove Baseline say when that
+    can’t be decided yet because a tenant ID isn’t known).
+  - **Tenants are compared** by the tenant ID Microsoft’s sign-in names, so a
+    profile with the tenant’s domain and one with its tenant ID count as the
+    same tenant; a profile with a domain that hasn’t signed in yet counts as
+    possibly the same.
+  - **With two or more deletions ticked**, Apply asks you to type the number
+    of deletions first.
 - **Remove Baseline** deletes the tenant profile’s own tagged objects, the
   built-in template filters it created, and the groups it created that still
   have no members (other groups its assignments name are listed and kept),
