@@ -9,7 +9,7 @@
 - An app’s publisher, and a Mac app’s minimum macOS version, changed in the Intune admin center are kept: the Plan no longer lists them as updates and Apply no longer sets them back.
 - Adding a custom attributes folder, or the iOS and iPadOS folder of a tenant export (or one of its folders), as a source now detects its scripts as custom attributes and its profiles as iOS/iPadOS profiles, as when a folder above it is added.
 - A profile’s platform choice is kept when its file is briefly missing from the source (for example while iCloud downloads it again), like an item edit, instead of falling back to macOS.
-- Importing a tenant profile waits until its sources on this Mac are scanned, so its chosen items and assignments always carry over.
+- Importing a tenant profile is refused, with a request to refresh the sources first, while one of its sources on this Mac isn’t scanned yet, so its chosen items and assignments always carry over.
 - The Plan says when a built-in ADE filter the app created still names an earlier enrollment profile, and refuses an enrollment profile name with a quotation mark, which the filter’s rule can’t hold.
 - Missing groups whose names differ only in upper and lower case are created once.
 
