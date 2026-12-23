@@ -241,7 +241,8 @@ Intune expects), uploaded to Azure Storage in chunks, committed, and published
 before assignment. Bundle ID/version come from the package itself —
 `Distribution`/`PackageInfo` for .pkg, the app bundle’s Info.plist for .dmg
 and .ipa. The publisher field defaults to the app name; adjust it in the
-Intune admin center if needed. Re-uploads happen only when the bundle version, build number or file
+Intune admin center if needed (later updates keep it, and so does a Mac app’s
+minimum macOS version changed there). Re-uploads happen only when the bundle version, build number or file
 name changes (for an `.ipa`, also the provisioning expiry).
 Reading a package at plan time may take five minutes plus a minute per GB;
 a package that takes longer is a plan error that says so.

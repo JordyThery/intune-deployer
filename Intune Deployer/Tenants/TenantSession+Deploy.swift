@@ -747,6 +747,15 @@ extension TenantSession {
             dict["customAttributeType"] = nil
             try await client.patch(path, version: .beta, body: try JSONSerialization.data(withJSONObject: dict))
 
+        case .apps:
+            // the publisher (and a Mac app's minimum OS) is set on create
+            // only: an admin's change in the admin center stays
+            guard var dict = try JSONSerialization.jsonObject(with: action.payload) as? [String: Any] else {
+                throw PayloadError.invalidJSON(action.displayName)
+            }
+            for key in PayloadBuilder.createOnlyKeys(in: action.payload) { dict[key] = nil }
+            try await client.patch(path, version: action.collection.version, body: try JSONSerialization.data(withJSONObject: dict))
+
         default:
             try await client.patch(path, version: action.collection.version, body: action.payload)
         }

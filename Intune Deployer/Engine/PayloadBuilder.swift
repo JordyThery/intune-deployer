@@ -132,7 +132,7 @@ nonisolated enum PayloadBuilder {
             includedApps = Array(includedApps.prefix(500))
             warnings.append("Package lists more than 500 bundles; truncated (Graph limit)")
         }
-        warnings.append("Publisher defaults to the app name. Edit it in the Intune admin center if needed.")
+        warnings.append("Publisher defaults to the app name. Edit it in the Intune admin center if needed; later updates keep it.")
 
         let dict: [String: Any] = [
             "@odata.type": isPkg ? "#microsoft.graph.macOSPkgApp" : "#microsoft.graph.macOSDmgApp",
@@ -164,7 +164,7 @@ nonisolated enum PayloadBuilder {
             throw PayloadError.unsupportedItem("\(item.fileURL.lastPathComponent) has no embedded provisioning profile. Only signed .ipa files can be deployed.")
         }
         let name = prefixed(item.displayName, prefix: prefix)
-        var warnings = ["Publisher defaults to the app name. Edit it in the Intune admin center if needed."]
+        var warnings = ["Publisher defaults to the app name. Edit it in the Intune admin center if needed; later updates keep it."]
         if expiration < .now {
             throw PayloadError.unsupportedItem("The provisioning profile in \(item.fileURL.lastPathComponent) expired on \(expiration.formatted(date: .abbreviated, time: .omitted)). Sign the app again first.")
         }
@@ -410,6 +410,24 @@ nonisolated enum PayloadBuilder {
     }
 
     // MARK: - Scripts
+
+    /// Fields an app sets only when it creates the object: the admin may
+    /// change them in the Intune admin center afterwards, as the Plan's
+    /// warning suggests, and an update must not put the app's default back.
+    /// The publisher (the app name by default) for every app; the minimum
+    /// macOS version for .pkg and .dmg, which the app doesn't read from the
+    /// package. An .ipa's minimum iOS comes from the package and stays.
+    static func createOnlyKeys(in body: Data) -> Set<String> {
+        guard let dict = try? JSONSerialization.jsonObject(with: body) as? [String: Any] else { return [] }
+        switch dict["@odata.type"] as? String {
+        case "#microsoft.graph.macOSPkgApp", "#microsoft.graph.macOSDmgApp": return ["publisher", "minimumSupportedOperatingSystem"]
+        case "#microsoft.graph.iosLobApp": return ["publisher"]
+        default: return []
+        }
+    }
+
+    /// A script's frequency when it runs once: a zero duration.
+    static let notConfiguredFrequency = "PT0S"
 
     private static func buildShellScript(item: InferredItem, text: String, prefix: String, tag: String) throws -> Built {
         let name = prefixed(item.displayName, prefix: prefix)

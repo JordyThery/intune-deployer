@@ -103,6 +103,43 @@ struct AppContentGateTests {
     }
 
     @MainActor
+    @Test("A publisher and minimum macOS changed in the admin center stay through Plan and Apply")
+    func publisherIsCreateOnly() async throws {
+        let item = InferredItem(id: "0a0b0c0d", sourceID: UUID(), relativePath: "apps/Tool.pkg", fileURL: URL(filePath: "/tmp/fixture/apps/Tool.pkg"),
+                                type: .app, displayName: "Tool", detectionReason: "test")
+        var profile = TenantProfile(displayName: "Lab", clientID: "c", tenantID: tenantA)
+        profile.selectedItemIDs = [item.id]
+        let deployed = try Self.deployed(item, profile, info: Self.v1)
+        var body = try #require(try JSONSerialization.jsonObject(with: deployed.body) as? [String: Any])
+        body["publisher"] = "Acme Corporation"
+        body["minimumSupportedOperatingSystem"] = ["v11_0": false, "v13_0": true]
+        let edited = RemoteObject(id: deployed.id, displayName: deployed.displayName, description: deployed.description,
+                                  body: try JSONSerialization.data(withJSONObject: body))
+        let package = PlanInput.PackageFile(size: 3, hash: "h")
+        let unchanged = Self.plan(item, profile, info: Self.v1, existing: [edited], package: package)
+        #expect(unchanged.actions.first?.kind == .unchanged)
+
+        // another field changes: the update leaves the two alone
+        profile.namingPrefix = "[LAB]"
+        let plan = Self.plan(item, profile, info: Self.v1, existing: [edited], package: package)
+        guard case .update(let changes) = plan.actions.first?.kind else {
+            Issue.record("Expected update")
+            return
+        }
+        #expect(!changes.contains { $0.path.hasPrefix("publisher") || $0.path.hasPrefix("minimumSupportedOperatingSystem") })
+        let server = MockServer { request in
+            request.method == "GET" ? .json(200, #"{"id":"me"}"#) : .json(200, "{}")
+        }
+        let session = session(server)
+        await session.apply(profile: profile, plan: plan, deleteOrphanIDs: [], items: [item],
+                            sourceStore: SourceStore(folder: tempFolder("s")))
+        let patch = try #require(writes(server).first { $0.method == "PATCH" })
+        let sent = try #require(try JSONSerialization.jsonObject(with: patch.body) as? [String: Any])
+        #expect(sent["displayName"] as? String == "[LAB] Tool")
+        #expect(sent["publisher"] == nil && sent["minimumSupportedOperatingSystem"] == nil)
+    }
+
+    @MainActor
     @Test("An app update uploads and commits the content before the new version is written")
     func uploadBeforeVersion() async throws {
         let package = "pkg bytes, version 2"

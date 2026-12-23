@@ -273,6 +273,7 @@ nonisolated enum PlanEngine {
                         desired: built.body,
                         remote: existing.body,
                         ignoringKeys: Self.diffIgnoredKeys(for: built.collection)
+                            .union(PayloadBuilder.createOnlyKeys(in: built.body))
                     )
                     if built.collection == .settingsCatalog,
                        let perSetting = SettingsCatalogDiff.changes(desired: built.body, remote: existing.body) {

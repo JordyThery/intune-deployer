@@ -6,6 +6,7 @@
 - Plan no longer runs when chosen items are missing because this Mac has no baseline sources yet (for example right after importing a tenant profile), or while the app’s saved sources, item edits, platform choices or source history can’t be read. Their objects are no longer offered for deletion in that case. When chosen items have left the sources, the Plan now says why their objects are listed under Orphaned.
 - Intune’s own tokens, such as `{{serialnumber}}` or `{{userprincipalname}}`, no longer block the Plan as unresolved variables: they are sent as they are, for Intune to fill in on the device.
 - Removing `frequency=` or `retries=` from a script’s `# intune:` line now resets the script in Intune to run once without retries, instead of keeping the earlier schedule.
+- An app’s publisher, and a Mac app’s minimum macOS version, changed in the Intune admin center are kept: the Plan no longer lists them as updates and Apply no longer sets them back.
 
 ## 1.7.1 — 2026-11-28
 
