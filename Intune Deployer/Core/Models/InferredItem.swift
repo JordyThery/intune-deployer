@@ -42,6 +42,10 @@ nonisolated struct InferredItem: Identifiable, Sendable, Hashable {
     let scriptSettings: ScriptSettings?
     /// Only set for custom attributes.
     let customAttributeType: CustomAttributeValueType?
+    /// The source root's own folder and its parent, as scanned: the folder
+    /// rules (custom attributes, the export's iOS folder) see them, and an
+    /// edit is checked with them.
+    let rootFolderNames: [String]
 
     init(
         id: String,
@@ -54,7 +58,8 @@ nonisolated struct InferredItem: Identifiable, Sendable, Hashable {
         detectionReason: String,
         tokens: [String] = [],
         scriptSettings: ScriptSettings? = nil,
-        customAttributeType: CustomAttributeValueType? = nil
+        customAttributeType: CustomAttributeValueType? = nil,
+        rootFolderNames: [String] = []
     ) {
         self.id = id
         self.sourceID = sourceID
@@ -67,6 +72,7 @@ nonisolated struct InferredItem: Identifiable, Sendable, Hashable {
         self.tokens = tokens
         self.scriptSettings = scriptSettings
         self.customAttributeType = customAttributeType
+        self.rootFolderNames = rootFolderNames
     }
 }
 

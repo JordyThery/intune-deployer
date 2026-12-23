@@ -108,6 +108,43 @@ struct PlatformDetectionTests {
         #expect(!InferenceEngine.pathIsInIOSExportFolder("iOS and iPadOS.json"))
     }
 
+    @Test("The folder rules also hold when that folder itself is the source")
+    func folderRulesSeeTheSourceRoot() throws {
+        let root = try Fixtures.makeTree(files: ["battery.sh": Fixtures.plainScript, "Wi-Fi.mobileconfig": Fixtures.mobileconfig])
+        defer { try? FileManager.default.removeItem(at: root) }
+        func items(_ names: [String]) throws -> [String: InferredItem] {
+            let result = try InferenceEngine.scan(root: root, sourceID: sourceID, rootFolderNames: names)
+            return Dictionary(uniqueKeysWithValues: result.items.map { ($0.relativePath, $0) })
+        }
+        // an ordinary folder: a shell script and a macOS profile
+        var scanned = try items(["Baselines", "Scripts"])
+        #expect(scanned["battery.sh"]?.type == .shellScript)
+        #expect(scanned["Wi-Fi.mobileconfig"]?.platform == .macOS)
+        // the folder added is a custom attributes folder
+        scanned = try items(["macOS", "Custom Attributes"])
+        #expect(scanned["battery.sh"]?.type == .customAttribute)
+        // only the source's own folder counts for custom attributes
+        #expect(try items(["CustomAttributes", "Scripts"])["battery.sh"]?.type == .shellScript)
+        // the export's iOS folder, or one of its type folders, is the source
+        #expect(try items(["Export", "iOS and iPadOS"])["Wi-Fi.mobileconfig"]?.platform == .iOSiPadOS)
+        #expect(try items(["iOS and iPadOS", "Configuration Profiles"])["Wi-Fi.mobileconfig"]?.platform == .iOSiPadOS)
+
+        // an edit of such an item is checked with the same folders
+        let attribute = try #require(scanned["battery.sh"])
+        #expect(ItemEditValidation.validate(text: Fixtures.plainScript + "\n# edited\n", for: attribute)
+            == .valid(Data((Fixtures.plainScript + "\n# edited\n").utf8)))
+    }
+
+    @Test("A source's root folders: a folder's last two, a repository's subfolder")
+    func rootFolderNamesOfSources() {
+        let folder = BaselineSource(name: "x", kind: .localFolder(bookmark: Data()), lastKnownPath: "")
+        #expect(SourceStore.rootFolderNames(of: folder, root: URL(filePath: "/Users/a/Export/iOS and iPadOS")) == ["Export", "iOS and iPadOS"])
+        let repo = BaselineSource(name: "r", kind: .gitHub(GitHubSpec(owner: "o", repo: "custom-attributes", subfolder: nil)), lastKnownPath: "")
+        #expect(SourceStore.rootFolderNames(of: repo, root: URL(filePath: "/tmp/o-custom-attributes-abc")).isEmpty)
+        let sub = BaselineSource(name: "r", kind: .gitHub(GitHubSpec(owner: "o", repo: "r", subfolder: "a/macOS/CustomAttributes")), lastKnownPath: "")
+        #expect(SourceStore.rootFolderNames(of: sub, root: URL(filePath: "/tmp/x")) == ["macOS", "CustomAttributes"])
+    }
+
     @Test func ipaFilesAreIOSApps() throws {
         let root = try tempDir()
         defer { try? FileManager.default.removeItem(at: root) }

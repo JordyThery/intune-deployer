@@ -470,14 +470,27 @@ final class SourceStore {
 
     // MARK: - Shared scan path
 
+    /// The source root's own folder and its parent, for the folder rules: a
+    /// local folder's last two path components, a GitHub source's last two
+    /// subfolder components (none without a subfolder: the download's own
+    /// folder is named after the repository, not chosen as a folder).
+    nonisolated static func rootFolderNames(of source: BaselineSource, root: URL) -> [String] {
+        if let spec = source.gitHubSpec {
+            return Array((spec.subfolder ?? "").split(separator: "/").map(String.init).suffix(2))
+        }
+        return Array(root.standardizedFileURL.pathComponents.filter { $0 != "/" }.suffix(2))
+    }
+
     private func runScan(root: URL, source: BaselineSource) async throws {
         let sourceID = source.id
         let generation = (scanGenerations[sourceID] ?? 0) + 1
         scanGenerations[sourceID] = generation
         let overrides = edits.overrides(forSource: sourceID)
         let platforms = platformOverrides.overrides(forSource: sourceID)
+        let rootFolders = Self.rootFolderNames(of: source, root: root)
         let (result, originals, considered) = try await Task.detached(priority: .userInitiated) {
-            let result = try InferenceEngine.scan(root: root, sourceID: sourceID, overrides: overrides, platformOverrides: platforms)
+            let result = try InferenceEngine.scan(root: root, sourceID: sourceID, overrides: overrides, platformOverrides: platforms,
+                                                  rootFolderNames: rootFolders)
             // Current on-disk content of every edited file, for reconciliation.
             // A file that exists but momentarily fails to read is taken out of
             // consideration so a transient error cannot delete the edit.

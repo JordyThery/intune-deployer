@@ -38,7 +38,8 @@ nonisolated enum ItemEditValidation {
         guard data.count <= maxSize else {
             return .invalid(Self.tooLarge)
         }
-        switch InferenceEngine.classify(data: data, url: item.fileURL, relativePath: item.relativePath, sourceID: item.sourceID) {
+        switch InferenceEngine.classify(data: data, url: item.fileURL, relativePath: item.relativePath, sourceID: item.sourceID,
+                                         rootFolderNames: item.rootFolderNames) {
         case .item(let edited):
             guard edited.type == item.type else {
                 return .invalid("The edit changes the detected type from \(item.type.displayName) to \(edited.type.displayName). Create a new file for that instead.")

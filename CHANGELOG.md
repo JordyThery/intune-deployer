@@ -7,6 +7,7 @@
 - Intune’s own tokens, such as `{{serialnumber}}` or `{{userprincipalname}}`, no longer block the Plan as unresolved variables: they are sent as they are, for Intune to fill in on the device.
 - Removing `frequency=` or `retries=` from a script’s `# intune:` line now resets the script in Intune to run once without retries, instead of keeping the earlier schedule.
 - An app’s publisher, and a Mac app’s minimum macOS version, changed in the Intune admin center are kept: the Plan no longer lists them as updates and Apply no longer sets them back.
+- Adding a custom attributes folder, or the iOS and iPadOS folder of a tenant export (or one of its folders), as a source now detects its scripts as custom attributes and its profiles as iOS/iPadOS profiles, as when a folder above it is added.
 
 ## 1.7.1 — 2026-11-28
 

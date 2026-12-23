@@ -9,11 +9,15 @@ nonisolated enum InferenceEngine {
     /// `overrides` maps relative paths to in-app edited content, classified
     /// instead of the file on disk; `platformOverrides` maps relative paths
     /// to the user's platform choice for `.mobileconfig` profiles.
+    /// `rootFolderNames`: the source root's own folder and its parent
+    /// (`SourceStore.rootFolderNames(of:root:)`), so the folder rules also
+    /// hold when that folder itself is the source.
     static func scan(
         root: URL,
         sourceID: UUID,
         overrides: [String: Data] = [:],
-        platformOverrides: [String: ItemPlatform] = [:]
+        platformOverrides: [String: ItemPlatform] = [:],
+        rootFolderNames: [String] = []
     ) throws -> ScanResult {
         let fileManager = FileManager.default
         var result = ScanResult()
@@ -41,7 +45,8 @@ nonisolated enum InferenceEngine {
                 relativePath: relativePath,
                 sourceID: sourceID,
                 overrideData: overrides[relativePath],
-                platformOverride: platformOverrides[relativePath]
+                platformOverride: platformOverrides[relativePath],
+                rootFolderNames: rootFolderNames
             ) {
             case .item(let item):
                 result.items.append(item)
@@ -60,8 +65,9 @@ nonisolated enum InferenceEngine {
 
     /// Classifies in-memory content as if it were the file at `url` — used to
     /// validate in-app edits without touching the file.
-    static func classify(data: Data, url: URL, relativePath: String, sourceID: UUID) -> Classification {
-        classify(url: url, relativePath: relativePath, sourceID: sourceID, overrideData: data, platformOverride: nil)
+    static func classify(data: Data, url: URL, relativePath: String, sourceID: UUID, rootFolderNames: [String] = []) -> Classification {
+        classify(url: url, relativePath: relativePath, sourceID: sourceID, overrideData: data, platformOverride: nil,
+                 rootFolderNames: rootFolderNames)
     }
 
     private static func relativePath(of url: URL, underRootPath rootPath: String) -> String {
@@ -75,7 +81,8 @@ nonisolated enum InferenceEngine {
         relativePath: String,
         sourceID: UUID,
         overrideData: Data? = nil,
-        platformOverride: ItemPlatform? = nil
+        platformOverride: ItemPlatform? = nil,
+        rootFolderNames: [String] = []
     ) -> Classification {
         let ext = url.pathExtension.lowercased()
         let baseName = url.deletingPathExtension().lastPathComponent
@@ -104,7 +111,8 @@ nonisolated enum InferenceEngine {
                 detectionReason: reason,
                 tokens: tokens,
                 scriptSettings: scriptSettings,
-                customAttributeType: customAttributeType
+                customAttributeType: customAttributeType,
+                rootFolderNames: rootFolderNames
             ))
         }
 
@@ -137,7 +145,7 @@ nonisolated enum InferenceEngine {
                 // wins, then the export layout's top-level platform folder,
                 // then the macOS default.
                 let platform = platformOverride
-                    ?? (pathIsInIOSExportFolder(relativePath) ? .iOSiPadOS : .macOS)
+                    ?? (pathIsInIOSExportFolder(relativePath, rootFolderNames: rootFolderNames) ? .iOSiPadOS : .macOS)
                 return makeItem(
                     type: .customConfiguration,
                     platform: platform,
@@ -177,7 +185,7 @@ nonisolated enum InferenceEngine {
                     customAttributeType: directive.attributeType ?? .string
                 )
             }
-            if directive.declaredType == nil, pathSuggestsCustomAttribute(relativePath) {
+            if directive.declaredType == nil, pathSuggestsCustomAttribute(relativePath, rootFolderNames: rootFolderNames) {
                 return makeItem(
                     type: .customAttribute,
                     displayName: baseName,
@@ -223,18 +231,21 @@ nonisolated enum InferenceEngine {
 
     /// True when the path contains the tenant export layout's iOS folder, so
     /// exports keep their platform even when a subtree is added as the
-    /// source. This is the only path-based platform rule: no baseline
-    /// repository uses this exact folder name, so existing sources are
-    /// unaffected.
-    static func pathIsInIOSExportFolder(_ relativePath: String) -> Bool {
+    /// source: that folder itself, or one of its type folders (the source
+    /// root and its parent are in `rootFolderNames`). This is the only
+    /// path-based platform rule: no baseline repository uses this exact
+    /// folder name, so existing sources are unaffected.
+    static func pathIsInIOSExportFolder(_ relativePath: String, rootFolderNames: [String] = []) -> Bool {
         let folderName = ItemPlatform.iOSiPadOS.exportFolderName.lowercased()
-        return relativePath.split(separator: "/").dropLast().contains { $0.lowercased() == folderName }
+        let folders = rootFolderNames.suffix(2) + relativePath.split(separator: "/").dropLast().map(String.init)
+        return folders.contains { $0.lowercased() == folderName }
     }
 
-    /// True if any folder in the relative path looks like a custom-attribute
-    /// folder, e.g. "CustomAttributes", "Custom Attributes", "custom-attribute".
-    private static func pathSuggestsCustomAttribute(_ relativePath: String) -> Bool {
-        let folders = relativePath.split(separator: "/").dropLast()
+    /// True if any folder in the relative path, or the source root's own
+    /// folder, looks like a custom-attribute folder, e.g. "CustomAttributes",
+    /// "Custom Attributes", "custom-attribute".
+    private static func pathSuggestsCustomAttribute(_ relativePath: String, rootFolderNames: [String] = []) -> Bool {
+        let folders = rootFolderNames.suffix(1) + relativePath.split(separator: "/").dropLast().map(String.init)
         return folders.contains { component in
             let normalized = component.lowercased()
                 .replacingOccurrences(of: " ", with: "")
