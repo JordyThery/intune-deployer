@@ -85,20 +85,30 @@ struct PlatformDetectionTests {
         #expect(byPath["iOS and iPadOS/Configuration Profiles/forced-mac.mobileconfig"] == .macOS)
     }
 
-    @Test @MainActor func staleOverridesAreDroppedWhenTheFileDisappears() throws {
-        let store = PlatformOverrideStore(storageURL: try tempDir().appending(path: "overrides.json"))
-        let item = makeItem("Profiles/vpn.mobileconfig", type: .customConfiguration)
-        store.set(.iOSiPadOS, for: item)
-        // File still present → kept.
-        store.reconcile(sourceID: sourceID, validPaths: ["Profiles/vpn.mobileconfig"], consideredPaths: ["Profiles/vpn.mobileconfig"])
-        #expect(store.overrides(forSource: sourceID).count == 1)
-        // File gone → dropped (a later file at the same path starts fresh).
-        store.reconcile(sourceID: sourceID, validPaths: [], consideredPaths: ["Profiles/vpn.mobileconfig"])
-        #expect(store.overrides(forSource: sourceID).isEmpty)
-        // Overrides outside a stale scan's snapshot are never touched.
-        store.set(.iOSiPadOS, for: item)
-        store.reconcile(sourceID: sourceID, validPaths: [], consideredPaths: [])
-        #expect(store.overrides(forSource: sourceID).count == 1)
+    @Test("A platform choice stays while its file is briefly gone, like an edit")
+    @MainActor func choiceSurvivesAMissingFile() async throws {
+        let root = try Fixtures.makeTree(files: ["Profiles/vpn.mobileconfig": Fixtures.mobileconfig])
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = SourceStore(folder: try tempDir())
+        store.addLocalFolder(at: root)
+        func items() -> [InferredItem] { store.items(for: Set(store.sources.map(\.id))) }
+        for _ in 0..<250 where items().isEmpty { try await Task.sleep(for: .milliseconds(20)) }
+        let item = try #require(items().first)
+        store.platformOverrides.set(.iOSiPadOS, for: item)
+
+        // the file is gone for one scan (evicted to iCloud), then back
+        let file = root.appending(path: "Profiles/vpn.mobileconfig")
+        try FileManager.default.removeItem(at: file)
+        await store.scan(sourceID: item.sourceID)
+        #expect(items().isEmpty)
+        #expect(store.platformOverrides.overrides(forSource: item.sourceID).count == 1)
+        try Data(Fixtures.mobileconfig.utf8).write(to: file)
+        await store.scan(sourceID: item.sourceID)
+        #expect(items().first?.platform == .iOSiPadOS)
+
+        // removing the source drops it
+        store.removeSource(id: item.sourceID)
+        #expect(store.platformOverrides.overrides(forSource: item.sourceID).isEmpty)
     }
 
     @Test func exportFolderRuleMatchesNestedPaths() {

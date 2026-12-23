@@ -55,19 +55,10 @@ final class PlatformOverrideStore {
         persist()
     }
 
-    /// Drops overrides whose file no longer exists in the source, so a file
-    /// later created at the same path cannot inherit a stale platform.
-    /// `consideredPaths` is the scan's override snapshot (a stale scan must
-    /// not touch overrides saved while it ran).
-    func reconcile(sourceID: UUID, validPaths: Set<String>, consideredPaths: Set<String>) {
-        let before = overrides.count
-        overrides = overrides.filter { _, override in
-            override.sourceID != sourceID
-                || !consideredPaths.contains(override.relativePath)
-                || validPaths.contains(override.relativePath)
-        }
-        if overrides.count != before { persist() }
-    }
+    // A choice is kept when its file is missing from a scan, like an item
+    // edit: a file evicted to iCloud or a folder briefly empty comes back,
+    // and must not turn into a macOS profile (a create plus an orphan).
+    // Only removing the source or choosing another platform changes it.
 
     /// Drops every override of a removed source.
     func removeAll(forSource sourceID: UUID) {
