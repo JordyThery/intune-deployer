@@ -92,10 +92,15 @@ button) or from the **Connection** menu with those two values. Instead of the
 tenant ID you can enter one of the tenant’s verified domains
 (e.g. `contoso.onmicrosoft.com`); the editor says when the value is neither.
 When no tenant is in use yet, a new or imported profile becomes the one in
-use; otherwise choose it in the toolbar (or the **Connection** menu). Then
-sign in from the toolbar with an account that has sufficient Intune
-permissions in that tenant. Microsoft Graph permissions are requested
-incrementally and need admin consent on first use.
+use; otherwise choose it in the toolbar (or the **Connection** menu).
+
+Then sign in from the toolbar. The account needs rights in Intune to read and
+change the objects you deploy: an Intune role that covers them, or the
+Microsoft Entra role Intune Administrator, which covers everything. The first
+sign-in, the first Plan and the first Apply each ask for more Microsoft Graph
+permissions; someone who can grant admin consent for the tenant has to approve
+them once, in that prompt or ahead of time under **API permissions** of the
+app registration.
 
 ### 2. Graph permissions
 
