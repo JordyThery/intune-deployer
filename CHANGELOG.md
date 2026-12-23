@@ -10,6 +10,8 @@
 - Adding a custom attributes folder, or the iOS and iPadOS folder of a tenant export (or one of its folders), as a source now detects its scripts as custom attributes and its profiles as iOS/iPadOS profiles, as when a folder above it is added.
 - A profile’s platform choice is kept when its file is briefly missing from the source (for example while iCloud downloads it again), like an item edit, instead of falling back to macOS.
 - Importing a tenant profile waits until its sources on this Mac are scanned, so its chosen items and assignments always carry over.
+- The Plan says when a built-in ADE filter the app created still names an earlier enrollment profile, and refuses an enrollment profile name with a quotation mark, which the filter’s rule can’t hold.
+- Missing groups whose names differ only in upper and lower case are created once.
 
 ## 1.7.1 — 2026-11-28
 

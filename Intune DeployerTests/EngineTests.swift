@@ -568,6 +568,78 @@ struct PlanEngineTests {
         #expect(plan.filtersToCreate.first?.reportRule == #"(device.enrollmentProfileName -eq "••••")"#, "the report masks the variable")
     }
 
+    /// A Settings Catalog item assigned to all devices with the macOS ADE
+    /// template filter.
+    private func templateFilterInput(variable: String, existing: [RemoteObject] = []) -> PlanInput {
+        var intent = AssignmentIntent()
+        intent.first.scope = .allDevices
+        intent.first.filterName = BuiltInFilterTemplate.name(for: .macOS)
+        let item = makeItem("sc/updates.json", type: .settingsCatalog)
+        let profile = TenantProfile(
+            id: Self.scriptProfileID, displayName: "Test", clientID: "12345678-0000-4000-8000-0000000000c1", tenantID: "t",
+            variables: ["EnrollmentProfileName": variable], selectedItemIDs: [item.id], assignments: [item.id: intent]
+        )
+        return PlanInput(selectedItems: [.init(item: item, fileData: Data(Fixtures.settingsCatalogJSON.utf8))], profile: profile,
+                         existingObjects: [.assignmentFilters: existing], groups: [:], knownSettingDefinitionIDs: nil)
+    }
+
+    @Test("A quotation mark in EnrollmentProfileName is refused at Plan")
+    func templateFilterRefusesAQuote() {
+        let plan = PlanEngine.makePlan(input: templateFilterInput(variable: #"Lab "A""#))
+        #expect(plan.hasErrors)
+        #expect(plan.errors.contains { $0.message.contains("quotation mark") })
+        #expect(plan.filtersToCreate.isEmpty)
+    }
+
+    @Test("The Plan notes a template filter whose rule names an earlier enrollment profile")
+    func outdatedTemplateFilter() throws {
+        func filter(rule: String, profileID: UUID = Self.scriptProfileID) throws -> RemoteObject {
+            let description = "\(TenantSession.templateFilterDescription) \(ItemIdentity.profileTag(for: profileID))"
+            let body = try JSONSerialization.data(withJSONObject: ["displayName": BuiltInFilterTemplate.name(for: .macOS),
+                                                                   "platform": "macOS", "rule": rule, "description": description])
+            return RemoteObject(id: "filter-1", displayName: BuiltInFilterTemplate.name(for: .macOS), description: description, body: body)
+        }
+        let old = #"(device.enrollmentProfileName -eq "Old ADE")"#
+        let current = #"(device.enrollmentProfileName -eq "New ADE")"#
+        let plan = PlanEngine.makePlan(input: templateFilterInput(variable: "New ADE", existing: [try filter(rule: old)]))
+        #expect(!plan.hasErrors)
+        #expect(plan.notes.contains { $0.contains("another enrollment profile name") })
+        #expect(!plan.notes.joined().contains("Old ADE"), "the note doesn't show the value")
+        // up to date, or another profile's filter: no note
+        #expect(!PlanEngine.makePlan(input: templateFilterInput(variable: "New ADE", existing: [try filter(rule: current)]))
+            .notes.contains { $0.contains("enrollment profile name") })
+        #expect(!PlanEngine.makePlan(input: templateFilterInput(variable: "New ADE", existing: [try filter(rule: old, profileID: UUID())]))
+            .notes.contains { $0.contains("enrollment profile name") })
+    }
+
+    @Test("Missing groups whose names differ only in case are created once")
+    func groupsDifferingInCaseCreatedOnce() {
+        let first = makeItem("scripts/a.sh", type: .shellScript)
+        let second = makeItem("scripts/b.sh", type: .shellScript)
+        func intent(_ name: String) -> AssignmentIntent {
+            var intent = AssignmentIntent()
+            intent.first.scope = .group
+            intent.first.groupName = name
+            return intent
+        }
+        let profile = TenantProfile(
+            displayName: "T", clientID: "12345678-0000-4000-8000-0000000000c1", tenantID: "t",
+            selectedItemIDs: [first.id, second.id],
+            assignments: [first.id: intent("Mac Pilot"), second.id: intent("mac pilot")], allowGroupCreation: true
+        )
+        let plan = PlanEngine.makePlan(input: PlanInput(
+            selectedItems: [.init(item: first, fileData: Data(Fixtures.plainScript.utf8)),
+                            .init(item: second, fileData: Data(Fixtures.plainScript.utf8))],
+            profile: profile, existingObjects: [:], groups: ["Mac Pilot": .missing, "mac pilot": .missing], knownSettingDefinitionIDs: nil
+        ))
+        #expect(!plan.hasErrors)
+        #expect(plan.groupsToCreate.count == 1)
+        let names = Set(plan.actions.flatMap { $0.assignments ?? [] }.compactMap { assignment -> String? in
+            if case .group(_, let name) = assignment.target { name } else { nil }
+        })
+        #expect(names.count == 1 && names == Set(plan.groupsToCreate.map(\.name)))
+    }
+
     @Test func unknownSettingDefinitionsAreErrors() {
         let item = makeItem("sc/gatekeeper.json", type: .settingsCatalog)
         let profile = TenantProfile(

@@ -363,6 +363,10 @@ nonisolated enum PlanEngine {
             ($0.collection.applyOrder, $0.displayName) < ($1.collection.applyOrder, $1.displayName)
         }
         plan.groupsToCreate = groupsToCreate.sorted().map(PlannedGroupCreation.init(name:))
+        let usedFilterIDs = Set(plan.actions.flatMap { $0.assignments ?? [] }.compactMap { assignment -> String? in
+            if case .existing(let id) = assignment.filter { id } else { nil }
+        })
+        plan.notes += Self.outdatedTemplateFilterNotes(input: input, usedFilterIDs: usedFilterIDs)
         // the report shows the template's rule with the variable masked
         let maskedRule = VariableSubstitution.substitute(
             BuiltInFilterTemplate.rule,
@@ -440,6 +444,26 @@ nonisolated enum PlanEngine {
     /// can't be checked and counts as holding it.
     private static func contains(_ files: [CommittedFile], package: PlanInput.PackageFile) -> Bool {
         files.contains { $0.size == nil || $0.size == package.size }
+    }
+
+    /// Notes for the built-in ADE filters this profile created whose rule no
+    /// longer names the EnrollmentProfileName variable's value (it changed
+    /// in Baseline Settings): the filter is used as it is and not updated.
+    /// The note doesn't show the rule (the value is masked in reports).
+    static func outdatedTemplateFilterNotes(input: PlanInput, usedFilterIDs: Set<String>) -> [String] {
+        let current = VariableSubstitution.substitute(BuiltInFilterTemplate.rule, variables: input.profile.variables)
+        guard current.unresolved.isEmpty else { return [] }
+        let marker = ItemIdentity.profileMarker(for: input.profile.id)
+        return (input.existingObjects[.assignmentFilters] ?? []).compactMap { filter in
+            guard usedFilterIDs.contains(filter.id), BuiltInFilterTemplate.platform(forName: filter.displayName) != nil,
+                  let description = filter.description, description.hasPrefix(TenantSession.templateFilterDescription),
+                  ItemIdentity.profileMarker(inDescription: description) == marker,
+                  let body = try? JSONSerialization.jsonObject(with: filter.body) as? [String: Any],
+                  let rule = body["rule"] as? String,
+                  rule.trimmingCharacters(in: .whitespacesAndNewlines) != current.text else { return nil }
+            return "Filter “\(filter.displayName)” has a rule with another enrollment profile name than the EnrollmentProfileName "
+                + "variable. Assignments use the filter as it is: change its rule in the Intune admin center if the variable is right."
+        }
     }
 
     /// Fields the service rewrites or returns inconsistently, excluded from
@@ -612,8 +636,11 @@ nonisolated enum PlanEngine {
                 return nil
             case .missing, nil:
                 if input.profile.allowGroupCreation {
-                    groupsToCreate.insert(name)
-                    target = .group(id: nil, name: name)
+                    // Entra compares group names without case: names that
+                    // differ only in case are one group, created once
+                    let spelling = groupsToCreate.first { $0.caseInsensitiveCompare(name) == .orderedSame } ?? name
+                    groupsToCreate.insert(spelling)
+                    target = .group(id: nil, name: spelling)
                 } else {
                     issues.append(PlanIssue(
                         severity: .error,
@@ -666,7 +693,14 @@ nonisolated enum PlanEngine {
                     BuiltInFilterTemplate.rule,
                     variables: input.profile.variables
                 )
-                if substitution.unresolved.isEmpty {
+                if input.profile.variables[BuiltInFilterTemplate.requiredToken]?.contains("\"") == true {
+                    // a quote would end the rule's string: Graph refuses the filter
+                    issues.append(PlanIssue(
+                        severity: .error,
+                        itemName: itemName,
+                        message: "The \(BuiltInFilterTemplate.requiredToken) variable contains a quotation mark (\"), which the built-in ADE filter’s rule can’t hold. Change it in the tenant profile."
+                    ))
+                } else if substitution.unresolved.isEmpty {
                     templateFilters[templateName] = (substitution.text, templatePlatform)
                     filter = .pendingCreation(name: templateName)
                 } else {
