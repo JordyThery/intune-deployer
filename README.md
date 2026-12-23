@@ -376,7 +376,7 @@ in the Keychain. A saved file the app can’t read is kept beside it as
 
 ## Building from source
 
-1. Open `Intune Deployer.xcodeproj` in Xcode 26 or later. Swift Package
+1. Open `Intune Deployer.xcodeproj` in Xcode 27 or later. Swift Package
    Manager resolves JTKit and, through it, MSAL 2.16.0 on first build.
 2. Set your own development team and (optionally) bundle ID — remember the
    bundle ID is part of the redirect URI your app registrations must use.
