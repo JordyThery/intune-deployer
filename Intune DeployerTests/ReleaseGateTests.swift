@@ -363,12 +363,40 @@ struct IdentityGateTests {
 
         // Mac B: the profile first, then the same folder.
         let macB = SourceStore(folder: tempFolder("mac-b"))
-        let imported = macB.adopt(try TenantProfile.importedProfile(from: exported, existingIDs: []),
+        let imported = try macB.adopt(try TenantProfile.importedProfile(from: exported, existingIDs: []),
                                   identities: TenantProfile.exportedIdentities(in: exported))
         macB.addLocalFolder(at: root)
         try await waitForItems(macB, count: 1)
         #expect(allItems(macB).map(\.id) == [item.id])
         #expect(imported.selectedItemIDs == [item.id])
+    }
+
+    @Test("Import waits while the profile's source is here under another identity but isn't scanned")
+    func importWaitsForScan() async throws {
+        let (macA, root) = try await scannedStore(["scripts/hello.sh": Fixtures.plainScript])
+        defer { try? FileManager.default.removeItem(at: root) }
+        let itemA = try #require(allItems(macA).first)
+        var profile = TenantProfile(displayName: "Lab", clientID: "c", tenantID: tenantA)
+        profile.selectedItemIDs = [itemA.id]
+        let exported = Data(try profile.exportText(sourceIdentities: macA.currentIdentities).utf8)
+
+        // Mac B has the same folder (same name) under its own identity; its scan fails.
+        let copy = tempFolder("copy").appending(path: root.lastPathComponent)
+        try FileManager.default.createDirectory(at: copy.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try FileManager.default.copyItem(at: root, to: copy)
+        let (macB, _) = try await scannedStore(["scripts/hello.sh": Fixtures.plainScript], root: copy, folder: tempFolder("mac-b"))
+        let sourceB = try #require(macB.sources.first)
+        try FileManager.default.removeItem(at: copy)
+        await macB.scan(sourceID: sourceB.id)
+        #expect(macB.unscannedSourceNames == [sourceB.name])
+
+        let identities = TenantProfile.exportedIdentities(in: exported)
+        #expect(throws: SourceStore.ImportWaitError.self) {
+            try macB.adopt(try TenantProfile.importedProfile(from: exported, existingIDs: []), identities: identities)
+        }
+        // nothing is remembered from the refused import
+        #expect(macB.earlierIDs(of: InferredItem(id: "x", sourceID: sourceB.id, relativePath: "scripts/hello.sh",
+                                                 fileURL: copy, type: .shellScript, displayName: "hello", detectionReason: "t")).isEmpty)
     }
 
     @Test("Imported while the source is already here under another identity: the choices move, and Plan updates the deployed objects")
@@ -384,7 +412,7 @@ struct IdentityGateTests {
         let (macB, _) = try await scannedStore(["scripts/hello.sh": Fixtures.plainScript], root: root, folder: tempFolder("mac-b"))
         let itemB = try #require(allItems(macB).first)
         #expect(itemB.id != itemA.id)
-        let imported = macB.adopt(try TenantProfile.importedProfile(from: exported, existingIDs: []),
+        let imported = try macB.adopt(try TenantProfile.importedProfile(from: exported, existingIDs: []),
                                   identities: TenantProfile.exportedIdentities(in: exported))
         #expect(imported.selectedItemIDs == [itemB.id])
         #expect(imported.assignments[itemB.id] == .single(.allUsers))

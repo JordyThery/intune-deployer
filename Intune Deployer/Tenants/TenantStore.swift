@@ -219,11 +219,11 @@ final class TenantStore {
     /// "Import Tenant Profile…" in the + menu. `adopt` gets the profile and
     /// the identities of the sources it was exported with
     /// (`SourceStore.adopt`), so its items keep their IDs on this Mac.
-    func makeImport(adopt: @escaping @MainActor (TenantProfile, [SourceIdentity]) -> TenantProfile = { profile, _ in profile })
+    func makeImport(adopt: @escaping @MainActor (TenantProfile, [SourceIdentity]) throws -> TenantProfile = { profile, _ in profile })
         -> ConnectionImport<TenantProfile> {
         ConnectionImport(title: "Import Tenant Profile…", contentTypes: [.json]) { data in
             let profile = try TenantProfile.importedProfile(from: data, existingIDs: Set(self.profiles.map(\.id)))
-            return adopt(profile, TenantProfile.exportedIdentities(in: data))
+            return try adopt(profile, TenantProfile.exportedIdentities(in: data))
         }
     }
 

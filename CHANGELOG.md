@@ -9,6 +9,7 @@
 - An app’s publisher, and a Mac app’s minimum macOS version, changed in the Intune admin center are kept: the Plan no longer lists them as updates and Apply no longer sets them back.
 - Adding a custom attributes folder, or the iOS and iPadOS folder of a tenant export (or one of its folders), as a source now detects its scripts as custom attributes and its profiles as iOS/iPadOS profiles, as when a folder above it is added.
 - A profile’s platform choice is kept when its file is briefly missing from the source (for example while iCloud downloads it again), like an item edit, instead of falling back to macOS.
+- Importing a tenant profile waits until its sources on this Mac are scanned, so its chosen items and assignments always carry over.
 
 ## 1.7.1 — 2026-11-28
 

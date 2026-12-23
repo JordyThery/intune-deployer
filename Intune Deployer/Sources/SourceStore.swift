@@ -155,7 +155,17 @@ final class SourceStore {
     /// Mac. A source already here under another identity keeps it; the
     /// profile's chosen items and assignments are moved to its item IDs,
     /// and Plan matches the objects deployed under the profile's.
-    func adopt(_ profile: TenantProfile, identities imported: [SourceIdentity]) -> TenantProfile {
+    /// Refused while such a source has no current scan (its items aren't
+    /// known, so the choices couldn't move and would show as orphans).
+    func adopt(_ profile: TenantProfile, identities imported: [SourceIdentity]) throws -> TenantProfile {
+        let unscanned = Set(unscannedSourceNames)
+        let waiting = sources.filter { source in
+            unscanned.contains(source.name)
+                && imported.contains { $0.key == source.identityKey && $0.sourceID != source.id }
+        }
+        if !waiting.isEmpty {
+            throw ImportWaitError(sourceNames: waiting.map(\.name))
+        }
         imported.forEach(remember)
         var profile = profile
         for identity in imported {
@@ -168,6 +178,17 @@ final class SourceStore {
             }
         }
         return profile
+    }
+
+    /// Why a tenant profile isn't imported yet: a source it was exported
+    /// with is here under another identity and isn't scanned.
+    struct ImportWaitError: LocalizedError {
+        let sourceNames: [String]
+        var errorDescription: String? {
+            let names = sourceNames.map { "“\($0)”" }.formatted(.list(type: .and))
+            return "The profile wasn’t imported: \(names) \(sourceNames.count == 1 ? "isn’t" : "aren’t") scanned yet, "
+                + "so its chosen items can’t be matched. Refresh the sources (⌘R), then import the profile again."
+        }
     }
 
     // MARK: - Managing sources
