@@ -200,6 +200,10 @@ order); binary profiles and files that aren’t UTF-8 text can’t be edited.
 Files may contain `{{TokenName}}` placeholders (JSON values, mobileconfig
 strings, scripts). Values are set per tenant profile and substituted at plan
 time; Apply is blocked while any selected item has an unresolved token.
+Intune’s own tokens, such as `{{serialnumber}}`, `{{deviceid}}`,
+`{{devicename}}`, `{{userprincipalname}}` or `{{mail}}`, aren’t the app’s
+variables: they are sent as they are, for Intune to fill in on the device,
+unless the tenant profile defines a variable with exactly that name.
 
 ### Assignments
 

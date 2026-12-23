@@ -1,7 +1,9 @@
 import Foundation
 
 /// Substitutes `{{TokenName}}` placeholders with tenant profile variables.
-/// Apply is blocked while any selected item has unresolved tokens.
+/// Apply is blocked while any selected item has unresolved tokens. Intune's
+/// own tokens (`IntuneTokens`) without a variable of that name stay as they
+/// are and aren't unresolved.
 nonisolated enum VariableSubstitution {
     /// How substituted values are escaped so they cannot break the document.
     enum Escaping: Sendable {
@@ -56,7 +58,8 @@ nonisolated enum VariableSubstitution {
             if let value = variables[name], !value.isEmpty {
                 return escaping.escape(value)
             }
-            unresolved.insert(name)
+            // Intune fills its own tokens in on the device.
+            if !IntuneTokens.isReserved(name) { unresolved.insert(name) }
             return String(match.0) // leave the placeholder in place
         }
         return Result(text: substituted, unresolved: unresolved.sorted())

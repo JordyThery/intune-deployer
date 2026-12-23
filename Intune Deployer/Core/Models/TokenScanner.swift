@@ -14,11 +14,37 @@ nonisolated enum TokenScanner {
     }
 
     /// Returns the unique token names found in `text`, sorted alphabetically.
+    /// Intune's own device-side tokens (`IntuneTokens`) aren't the app's
+    /// variables and aren't listed.
     static func tokens(in text: String) -> [String] {
         var names = Set<String>()
-        for match in text.matches(of: tokenPattern) {
+        for match in text.matches(of: tokenPattern) where !IntuneTokens.isReserved(String(match.1)) {
             names.insert(String(match.1))
         }
         return names.sorted()
+    }
+}
+
+/// Tokens Intune itself fills in on the device, such as `{{serialnumber}}`
+/// in a custom profile or app configuration, and `{{UserPrincipalName}}` in
+/// certificate and Wi-Fi profiles. The app leaves them in place for Intune,
+/// unless the tenant profile defines a variable of exactly that name.
+/// Compared without case: Intune's tables write them in both forms.
+nonisolated enum IntuneTokens {
+    static let names: Set<String> = [
+        // device
+        "serialnumber", "serialnumberlast4digits", "device_serial",
+        "deviceid", "aaddeviceid", "azureaddeviceid", "aad_device_id",
+        "devicename", "device_type", "udid", "udidlast4digits",
+        "imei", "imeinumber", "device_imei", "meid", "wifimacaddress",
+        "fullyqualifieddomainname", "issupervised",
+        // user
+        "userprincipalname", "partialupn", "mail", "emailaddress",
+        "accountid", "userid", "username", "onpremisessamaccountname",
+        "onprem_distinguished_name",
+    ]
+
+    static func isReserved(_ name: String) -> Bool {
+        names.contains(name.lowercased())
     }
 }

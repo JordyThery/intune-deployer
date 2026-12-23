@@ -48,6 +48,21 @@ struct VariableSubstitutionTests {
         let result = VariableSubstitution.substitute("{{A}}", variables: ["A": ""])
         #expect(result.unresolved == ["A"])
     }
+
+    @Test("Intune's own tokens stay for Intune unless a variable has that name")
+    func intuneTokensPassThrough() {
+        let text = "<string>Mac-{{serialnumber}}</string><string>{{UserPrincipalName}}</string><string>{{OrgName}}</string>"
+        let result = VariableSubstitution.substitute(text, variables: ["OrgName": "Contoso"], escaping: .xml)
+        #expect(result.text == "<string>Mac-{{serialnumber}}</string><string>{{UserPrincipalName}}</string><string>Contoso</string>")
+        #expect(result.unresolved.isEmpty)
+        #expect(TokenScanner.tokens(in: text) == ["OrgName"])
+
+        // a variable of exactly that name still wins
+        let named = VariableSubstitution.substitute("{{serialnumber}}", variables: ["serialnumber": "X"])
+        #expect(named.text == "X")
+        // an app variable that merely starts like one is still required
+        #expect(VariableSubstitution.substitute("{{serialnumberPrefix}}", variables: [:]).unresolved == ["serialnumberPrefix"])
+    }
 }
 
 // MARK: - Payload builders
