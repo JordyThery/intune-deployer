@@ -215,11 +215,53 @@ struct DeletionOfferGateTests {
         #expect(session.applyResults?.map(\.title) == ["Apply"])
     }
 
+    @Test("Plan doesn't run when chosen items are missing and there is no source")
+    func noSources() async throws {
+        let none = try #require(TenantSession.sourcesProblem(missing: 1, sourceCount: 0, unscanned: [], unreadLists: []))
+        #expect(none.contains("1 chosen item isn’t in any source"))
+
+        // A profile imported on a second Mac, before its folder is added.
+        var profile = TenantProfile(displayName: "Lab", clientID: "c", tenantID: tenantA)
+        profile.selectedItemIDs = ["0a0b0c0d", "0f0f0f0f"]
+        let server = MockServer { _ in list([]) }
+        let session = session(server)
+        await session.plan(profile: profile, items: [], sourceStore: SourceStore(folder: tempFolder("empty")))
+        #expect(session.planError?.contains("no baseline sources") == true)
+        #expect(session.currentPlan == nil)
+        #expect(server.requests.isEmpty)
+    }
+
+    @Test("Plan doesn't run while a saved list can't be read")
+    func unreadableSavedList() async throws {
+        let folder = tempFolder("unreadable")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try Data("not json".utf8).write(to: folder.appending(path: "source-identities.json"))
+        let (store, _) = try await scannedStore(["scripts/hello.sh": Fixtures.plainScript], folder: folder)
+        #expect(!store.problems.isEmpty)
+        let item = try #require(allItems(store).first)
+
+        var profile = TenantProfile(displayName: "Lab", clientID: "c", tenantID: tenantA)
+        profile.selectedItemIDs = [item.id]
+        let server = MockServer { _ in list([]) }
+        let session = session(server)
+        await session.plan(profile: profile, items: allItems(store), sourceStore: store)
+        #expect(session.planError?.contains("saved data can’t be read") == true)
+        #expect(session.currentPlan == nil)
+        #expect(server.requests.isEmpty)
+    }
+
+    @Test("A Plan says why chosen items that left the sources are listed as orphans")
+    func missingItemsNote() {
+        #expect(TenantSession.missingItemsNote(missing: 0) == nil)
+        #expect(TenantSession.missingItemsNote(missing: 1)?.contains("1 chosen item is no longer in the sources") == true)
+        #expect(TenantSession.missingItemsNote(missing: 3)?.contains("3 chosen items are no longer") == true)
+    }
+
     @Test("Plan doesn't run while a chosen item may be in a source that isn't scanned")
     func unscannedSource() async throws {
-        #expect(TenantSession.unscannedSourcesProblem(missing: 0, sources: ["Baseline"]) == nil)
-        #expect(TenantSession.unscannedSourcesProblem(missing: 2, sources: []) == nil)
-        let problem = try #require(TenantSession.unscannedSourcesProblem(missing: 2, sources: ["Baseline"]))
+        #expect(TenantSession.sourcesProblem(missing: 0, sourceCount: 1, unscanned: ["Baseline"], unreadLists: []) == nil)
+        #expect(TenantSession.sourcesProblem(missing: 2, sourceCount: 1, unscanned: [], unreadLists: []) == nil)
+        let problem = try #require(TenantSession.sourcesProblem(missing: 2, sourceCount: 1, unscanned: ["Baseline"], unreadLists: []))
         #expect(problem.contains("2 chosen items aren’t") && problem.contains("“Baseline” isn’t scanned"))
 
         let (store, root) = try await scannedStore(["scripts/hello.sh": Fixtures.plainScript])

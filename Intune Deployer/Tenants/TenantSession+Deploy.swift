@@ -24,11 +24,17 @@ extension TenantSession {
         applyResults = nil
         // A chosen item missing from the scanned items is a file that left
         // the baseline, or an item of a source that isn't scanned (a failed
-        // sync, an unmounted drive). Only the first may become a deletion
-        // offer, so the Plan waits until every source is scanned.
-        if let problem = Self.unscannedSourcesProblem(
-            missing: profile.selectedItemIDs.subtracting(items.map(\.id)).count,
-            sources: sourceStore.unscannedSourceNames) {
+        // sync, an unmounted drive) or isn't on this Mac at all (a profile
+        // imported before its sources were added). Only the first may become
+        // a deletion offer, so the Plan waits until every source is there
+        // and scanned, and until the saved lists that shape matching and
+        // payloads (identities, edits, platform choices) could be read.
+        let missing = profile.selectedItemIDs.subtracting(items.map(\.id)).count
+        if let problem = Self.sourcesProblem(
+            missing: missing,
+            sourceCount: sourceStore.sources.count,
+            unscanned: sourceStore.unscannedSourceNames,
+            unreadLists: sourceStore.problems) {
             planError = problem
             return
         }
@@ -102,6 +108,7 @@ extension TenantSession {
             // a folder matched to an earlier folder's objects by its name
             let matchedIDs = Set(plan.actions.filter { if case .create = $0.kind { false } else { true } }.map(\.id))
             plan.notes += sourceStore.reusedFolderNotes(forMatched: selected.map(\.item).filter { matchedIDs.contains($0.id) })
+            if let note = Self.missingItemsNote(missing: missing) { plan.notes.append(note) }
             // Readable names for changed settings; failures fall back to IDs.
             let changes = plan.actions.flatMap(\.settingChanges)
             plan.settingDefinitions = await Self.fetchSettingDefinitions(
@@ -118,14 +125,36 @@ extension TenantSession {
         }
     }
 
-    /// Why a Plan doesn't run: chosen items are missing while a source
-    /// isn't scanned, so their objects would wrongly be offered for deletion.
-    nonisolated static func unscannedSourcesProblem(missing: Int, sources: [String]) -> String? {
-        guard missing > 0, !sources.isEmpty else { return nil }
-        let names = sources.map { "“\($0)”" }.formatted(.list(type: .and))
+    /// Why a Plan doesn't run, or nil when it can: a saved list couldn't be
+    /// read (objects could be created twice, put back or offered for
+    /// deletion), or chosen items are missing while there is no source or
+    /// a source isn't scanned (their objects would wrongly be offered for
+    /// deletion).
+    nonisolated static func sourcesProblem(missing: Int, sourceCount: Int, unscanned: [String], unreadLists: [String]) -> String? {
+        if !unreadLists.isEmpty {
+            return "Plan doesn’t run while the app’s saved data can’t be read: without it, objects could be created twice "
+                + "or offered for deletion. " + unreadLists.joined(separator: " ")
+                + " Fix or remove that file, then reopen the app."
+        }
+        guard missing > 0 else { return nil }
         let items = missing == 1 ? "1 chosen item isn’t" : "\(missing) chosen items aren’t"
-        return "\(items) in the scanned sources, and \(names) \(sources.count == 1 ? "isn’t" : "aren’t") scanned. "
+        if sourceCount == 0 {
+            return "\(items) in any source: this Mac has no baseline sources yet. "
+                + "Plan doesn’t run, so their objects aren’t offered for deletion. Add the folder or repository, then run Plan again."
+        }
+        guard !unscanned.isEmpty else { return nil }
+        let names = unscanned.map { "“\($0)”" }.formatted(.list(type: .and))
+        return "\(items) in the scanned sources, and \(names) \(unscanned.count == 1 ? "isn’t" : "aren’t") scanned. "
             + "Plan doesn’t run, so their objects aren’t offered for deletion. Refresh the sources (⌘R), then run Plan again."
+    }
+
+    /// The Plan's note when chosen items left every (scanned) source: their
+    /// objects are listed as orphans, so say why.
+    nonisolated static func missingItemsNote(missing: Int) -> String? {
+        guard missing > 0 else { return nil }
+        return missing == 1
+            ? "1 chosen item is no longer in the sources; its object, if deployed, is listed under Orphaned."
+            : "\(missing) chosen items are no longer in the sources; their objects, if deployed, are listed under Orphaned."
     }
 
     /// Writes the package to a container temp file and inspects it there
