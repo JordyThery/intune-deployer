@@ -175,6 +175,33 @@ struct PayloadBuilderTests {
         #expect(String(data: Data(base64Encoded: content)!, encoding: .utf8)?.contains("Hello Contoso") == true)
     }
 
+    @Test("Removing frequency and retries from the directive resets them in the tenant")
+    func scriptDirectiveRemovedResets() throws {
+        let item = makeItem("scripts/greeting.sh", type: .shellScript, scriptSettings: ScriptSettings())
+        let built = try PayloadBuilder.build(item: item, fileData: Data(Fixtures.scriptWithOptionsDirective.utf8),
+                                             namingPrefix: "", variables: ["OrgName": "Contoso"])
+        let body = try json(built.body)
+        #expect(body["executionFrequency"] as? String == "PT0S")
+        #expect(body["retryCount"] as? Int == 0)
+
+        func remote(_ fields: String) -> Data {
+            var object = body
+            object["executionFrequency"] = nil
+            object["retryCount"] = nil
+            let extra = try! JSONSerialization.jsonObject(with: Data(fields.utf8)) as! [String: Any]
+            object.merge(extra) { $1 }
+            return try! JSONSerialization.data(withJSONObject: object)
+        }
+        // deployed daily with 3 retries: both are reset
+        let changes = try GraphDiff.changes(desired: built.body, remote: remote(#"{"executionFrequency": "P1D", "retryCount": 3}"#))
+        #expect(Set(changes.map(\.path)) == ["executionFrequency", "retryCount"])
+        // "not configured" in any form the service may answer: unchanged
+        for answer in [#"{"executionFrequency": "PT0S", "retryCount": 0}"#, #"{"executionFrequency": "P0D", "retryCount": 0}"#,
+                       #"{"executionFrequency": null, "retryCount": 0}"#, #"{"retryCount": 0}"#] {
+            #expect(try GraphDiff.changes(desired: built.body, remote: remote(answer)).isEmpty, "\(answer)")
+        }
+    }
+
     @Test func customAttributeNameIsSanitisedAndUnprefixed() throws {
         let item = makeItem("attrs/battery health.sh", type: .customAttribute, customAttributeType: .string)
         let built = try PayloadBuilder.build(

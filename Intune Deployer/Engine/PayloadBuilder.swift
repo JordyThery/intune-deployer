@@ -423,15 +423,18 @@ nonisolated enum PayloadBuilder {
             "runAsAccount": settings.runAsAccount.rawValue,
             "blockExecutionNotifications": settings.hideNotifications,
         ]
+        // Both keys are always sent, so removing them from the directive
+        // resets the tenant's values ("run once", no retries) instead of
+        // leaving the old ones in place. executionFrequency is an ISO 8601
+        // duration. Intune normalizes stored values (PT1440M becomes P1D),
+        // so the canonical form is emitted directly to keep re-runs
+        // idempotent; GraphDiff counts every zero duration as equal.
         if let minutes = settings.frequencyMinutes, minutes > 0 {
-            // executionFrequency is an ISO 8601 duration. Intune normalizes
-            // stored values (PT1440M becomes P1D), so the canonical form is
-            // emitted directly to keep re-runs idempotent.
             dict["executionFrequency"] = Self.isoDuration(minutes: minutes)
+        } else {
+            dict["executionFrequency"] = Self.notConfiguredFrequency
         }
-        if let retries = settings.retries {
-            dict["retryCount"] = retries
-        }
+        dict["retryCount"] = max(settings.retries ?? 0, 0)
         return Built(collection: .shellScripts, displayName: name, body: try encode(dict), warnings: [])
     }
 

@@ -70,6 +70,8 @@ nonisolated enum GraphDiff {
 
     private static func compare(desired: Any, remote: Any?, path: String, into changes: inout [FieldChange]) {
         guard let remote else {
+            // a zero duration (a script that runs once) the service leaves out
+            if isZeroDuration(desired) { return }
             changes.append(FieldChange(path: path, oldValue: "—", newValue: display(desired)))
             return
         }
@@ -103,12 +105,20 @@ nonisolated enum GraphDiff {
 
     private static func valuesEqual(_ a: Any, _ b: Any) -> Bool {
         if canonical(a) == canonical(b) { return true }
+        // "Not configured" durations come back as PT0S, P0D or null alike.
+        if isZeroDuration(a), isZeroDuration(b) || b is NSNull { return true }
         // Graph may echo dates with fractional seconds or an offset; equal
         // instants must not read as changes (e.g. expirationDateTime).
         if let dateA = isoDate(a), let dateB = isoDate(b) {
             return dateA == dateB
         }
         return false
+    }
+
+    /// An ISO 8601 duration of zero, such as "PT0S", "P0D" or "PT0M".
+    static func isZeroDuration(_ value: Any) -> Bool {
+        guard let text = value as? String else { return false }
+        return text.wholeMatch(of: /P(?:0+[YMWD])*(?:T(?:0+(?:\.0+)?[HMS])+)?/) != nil && text.count > 1
     }
 
     private static func isoDate(_ value: Any) -> Date? {
