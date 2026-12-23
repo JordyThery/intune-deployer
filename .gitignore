@@ -9,3 +9,14 @@ build/
 *.app
 *.app.zip
 hig-review/
+
+# Keys, secrets and release leftovers (never committed)
+*.p8
+*.pem
+*.p12
+*.mobileprovision
+.env
+*.zip
+*.xcarchive
+*.profraw
+/*.png
