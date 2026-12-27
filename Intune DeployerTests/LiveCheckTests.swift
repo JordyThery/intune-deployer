@@ -450,6 +450,58 @@ struct LiveSignInTests {
     }
 }
 
+// MARK: - Files of the live baseline
+
+/// The live baseline's files that the unit tests also scan and build
+/// (`LiveBaselineFileTests`), so a mistake in them shows without a tenant.
+nonisolated enum LiveBaseline {
+    /// The second script: with a frequency (a day) and two retries in its
+    /// "# intune:" line, or without that line.
+    static func scheduledScript(withSchedule: Bool) -> String {
+        "#!/bin/zsh\n" + (withSchedule ? "# intune: frequency=1440 retries=2\n" : "") + "echo \"JTKTEST scheduled\"\n"
+    }
+
+    /// A small custom configuration (one Dock setting), assigned only to
+    /// the run's empty group.
+    static let dockProfile = """
+    <?xml version="1.0" encoding="UTF-8"?>
+    <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+    <plist version="1.0">
+    <dict>
+        <key>PayloadContent</key>
+        <array>
+            <dict>
+                <key>PayloadDisplayName</key>
+                <string>Dock</string>
+                <key>PayloadIdentifier</key>
+                <string>com.example.jtktest.dock.settings</string>
+                <key>PayloadType</key>
+                <string>com.apple.dock</string>
+                <key>PayloadUUID</key>
+                <string>12345678-0000-4000-8000-0000000000D1</string>
+                <key>PayloadVersion</key>
+                <integer>1</integer>
+                <key>show-recents</key>
+                <false/>
+            </dict>
+        </array>
+        <key>PayloadDisplayName</key>
+        <string>macOS - Custom - Dock</string>
+        <key>PayloadIdentifier</key>
+        <string>com.example.jtktest.dock</string>
+        <key>PayloadScope</key>
+        <string>System</string>
+        <key>PayloadType</key>
+        <string>Configuration</string>
+        <key>PayloadUUID</key>
+        <string>12345678-0000-4000-8000-0000000000D2</string>
+        <key>PayloadVersion</key>
+        <integer>1</integer>
+    </dict>
+    </plist>
+    """
+}
+
 // MARK: - Stage 4: the lifecycle
 
 @MainActor
@@ -533,7 +585,10 @@ struct LiveLifecycleTests {
         }
         try require("the test group is found by its name, and only it", listed)
 
-        // 2. The baseline: five files in a temporary folder.
+        // 2. The baseline: seven files in a temporary folder. The second
+        // script starts with a frequency and retries (removed in step 7b);
+        // the custom configuration and the compliance policy are assigned
+        // with the run's own filter (WATCHLIST: filters on v1.0 /assign).
         let root = try Fixtures.makeTree(files: [
             "Filters/no-device.json": """
             {
@@ -543,6 +598,8 @@ struct LiveLifecycleTests {
             }
             """,
             "Scripts/hello.sh": "#!/bin/zsh\necho \"JTKTEST live check\"\n",
+            "Scripts/scheduled.sh": LiveBaseline.scheduledScript(withSchedule: true),
+            "Custom Configuration/dock.mobileconfig": LiveBaseline.dockProfile,
             "Custom Attributes/battery.sh": Fixtures.attributeScriptByFolder,
             "Settings Catalog/content-caching.json": Fixtures.settingsCatalogJSON,
             "Compliance/encryption.json": Fixtures.complianceJSON,
@@ -553,36 +610,50 @@ struct LiveLifecycleTests {
         let store = SourceStore(activityLog: tenant.log, folder: storeFolder)
         store.addLocalFolder(at: root)
         let sourceID = try #require(store.sources.first?.id)
-        for _ in 0..<200 where store.items(for: [sourceID]).count < 5 {
+        for _ in 0..<200 where store.items(for: [sourceID]).count < Self.itemCount {
             try await Task.sleep(for: .milliseconds(20))
         }
         let items = store.items(for: [sourceID])
         let types = Set(items.map(\.type))
-        try require("the baseline has its five items", items.count == 5
-                        && types == [.assignmentFilter, .shellScript, .customAttribute, .settingsCatalog, .compliancePolicy],
+        try require("the baseline has its seven items", items.count == Self.itemCount
+                        && types == [.assignmentFilter, .shellScript, .customAttribute, .settingsCatalog, .compliancePolicy,
+                                     .customConfiguration]
+                        && items.count(where: { $0.type == .shellScript }) == 2,
                     note: items.map { "\($0.type)" }.sorted().joined(separator: ", "))
 
         let toGroup = AssignmentIntent(targets: [AssignmentTarget(kind: .include, scope: .group, groupName: groupName)])
         var profile = tenant.profile
         profile.selectedItemIDs = Set(items.map(\.id))
-        for item in items where item.type != .assignmentFilter { profile.assignments[item.id] = toGroup }
+        // The run's own filter, by the name Apply gives it, in include mode:
+        // only on the two collections whose /assign is v1.0.
+        let filterName = PayloadBuilder.prefixed("macOS - No Device", prefix: profile.namingPrefix)
+        var toGroupWithFilter = toGroup
+        toGroupWithFilter.targets[0].filterName = filterName
+        toGroupWithFilter.targets[0].filterMode = .include
+        for item in items where item.type != .assignmentFilter {
+            profile.assignments[item.id] = Self.filtered.contains(item.type) ? toGroupWithFilter : toGroup
+        }
 
-        // 3. Plan: exactly five creates, assigned only to the test group.
+        // 3. Plan: exactly seven creates, assigned only to the test group.
         fence.set(.init(name: "Plan: reads only") { method, _ in Fence.isRead(method) })
         await session.plan(profile: profile, items: items, sourceStore: store)
         if let error = session.planError { try require("Plan", false, note: error) }
         var plan = try #require(session.currentPlan)
-        try require("Plan: five creates, nothing else", !plan.hasErrors && plan.actions.count == 5
+        try require("Plan: seven creates, nothing else", !plan.hasErrors && plan.actions.count == Self.itemCount
                         && plan.actions.allSatisfy { $0.kind == .create } && plan.groupsToCreate.isEmpty && plan.filtersToCreate.isEmpty,
                     note: describe(plan))
-        let assigned = plan.actions.compactMap(\.assignments)
-        let onlyTheGroup = assigned.count == 4 && assigned.allSatisfy { targets in
-            targets.count == 1 && targets.allSatisfy { target in
-                guard case .group(let id?, _) = target.target else { return false }
-                return id.lowercased() == groupID && !target.isExclusion && target.filter == nil
+        let assigned = plan.actions.filter { $0.assignments != nil }
+        let onlyTheGroup = assigned.count == Self.itemCount - 1 && assigned.allSatisfy { action in
+            let targets = action.assignments ?? []
+            return targets.count == 1 && targets.allSatisfy { target in
+                guard case .group(let id?, _) = target.target, id.lowercased() == groupID, !target.isExclusion else { return false }
+                // the run's own filter, about to be created, in include mode: only where it was asked
+                guard Self.filteredCollections.contains(action.collection) else { return target.filter == nil }
+                return target.filter == .pendingCreation(name: filterName) && target.filterMode == .include
             }
         }
-        try require("Plan assigns only to the test group (never All devices, All users or another group)", onlyTheGroup,
+        try require("Plan assigns only to the test group (never All devices, All users or another group), "
+                        + "with only the run's own filter on the compliance policy and the custom configuration", onlyTheGroup,
                     note: "\(assigned.count) assigned objects")
         // The Settings Catalog check reads the tenant's setting IDs (paged,
         // no $filter: Graph refuses one with 400, checked live 2026-11-03).
@@ -602,9 +673,9 @@ struct LiveLifecycleTests {
         })
         await session.apply(profile: profile, plan: plan, deleteOrphanIDs: [], items: items, sourceStore: store)
         let created = tenant.runObjects().filter { $0.resource != "groups" }
-        try require("Apply: five created and four assigned (the run's group only), nothing failed",
-                    applyFailures().isEmpty && created.count == 5 && fence.refusals.isEmpty
-                        && fence.writes.count(where: { $0.hasSuffix("/assign") }) == 4,
+        try require("Apply: seven created and six assigned (the run's group only), nothing failed",
+                    applyFailures().isEmpty && created.count == Self.itemCount && fence.refusals.isEmpty
+                        && fence.writes.count(where: { $0.hasSuffix("/assign") }) == Self.itemCount - 1,
                     note: (applyFailures() + fence.refusals).joined(separator: "; "))
 
         // 5. Second Plan: nothing to do; then read back.
@@ -612,6 +683,7 @@ struct LiveLifecycleTests {
         plan = try await planAgain(session, profile, items, store, require)
         try require("second Plan: nothing to do", isNothingToDo(plan), note: describe(plan))
         try await readBack(plan, tenant: tenant, groupID: groupID, scriptText: "JTKTEST live check", require: require, attempt: attempt)
+        try await readBackSchedule(plan, tenant: tenant, scheduled: true, require: require, attempt: attempt)
         try await checkGroupEmpty("after the assignments")
         try run.injectFault("fail-live-step", at: step("after the baseline was applied"))
 
@@ -651,9 +723,9 @@ struct LiveLifecycleTests {
             .write(to: root.appending(path: "Settings Catalog/content-caching.json"))
         plan = try await planAgain(session, profile, items, store, require)
         let updates = plan.actions.filter { if case .update = $0.kind { true } else { false } }
-        try require("Plan after editing the script and the setting: two updates, three unchanged",
+        try require("Plan after editing the script and the setting: two updates, five unchanged",
                     !plan.hasErrors && Set(updates.map(\.collection)) == [.shellScripts, .settingsCatalog] && updates.count == 2
-                        && plan.unchangedCount == 3 && plan.createCount == 0, note: describe(plan))
+                        && plan.unchangedCount == Self.itemCount - 2 && plan.createCount == 0, note: describe(plan))
         // Only the updates: their assignments are already as intended.
         fence.set(.init(name: "Apply: the update only") { method, path in
             let parts = Fence.segments(path)
@@ -674,6 +746,32 @@ struct LiveLifecycleTests {
         try await readBack(plan, tenant: tenant, groupID: groupID, scriptText: "JTKTEST live check, updated",
                            settingValue: "com.apple.applicationaccess_allowcontentcaching_true", require: require, attempt: attempt)
 
+        // 7b. The scheduled script loses its "# intune:" line (frequency and
+        // retries): exactly one update, which sets the script back to run
+        // once without retries; then nothing to do (WATCHLIST).
+        try Data(LiveBaseline.scheduledScript(withSchedule: false).utf8).write(to: root.appending(path: "Scripts/scheduled.sh"))
+        plan = try await planAgain(session, profile, items, store, require)
+        let scheduleUpdates = plan.actions.filter { if case .update = $0.kind { true } else { false } }
+        try require("Plan after removing the script's frequency and retries: one update, six unchanged",
+                    !plan.hasErrors && scheduleUpdates.count == 1 && scheduleUpdates.first?.collection == .shellScripts
+                        && scheduleUpdates.first?.displayName.contains("scheduled") == true
+                        && plan.unchangedCount == Self.itemCount - 1 && plan.createCount == 0, note: describe(plan))
+        fence.set(.init(name: "Apply: the script's update only") { method, path in
+            let parts = Fence.segments(path)
+            return Fence.isRead(method) || (method == "PATCH" && parts.contains("deviceShellScripts") && Fence.isID(parts.last ?? ""))
+        })
+        let writesBeforeSchedule = fence.writes.count
+        await session.apply(profile: profile, plan: plan, deleteOrphanIDs: [], items: items, sourceStore: store)
+        let scheduleWrites = Array(fence.writes.dropFirst(writesBeforeSchedule))
+        try require("Apply the script's update: one PATCH, no assignment",
+                    applyFailures().isEmpty && fence.refusals.isEmpty && scheduleWrites.count == 1
+                        && scheduleWrites.allSatisfy { $0.hasPrefix("PATCH ") },
+                    note: (applyFailures() + fence.refusals + scheduleWrites).joined(separator: "; "))
+        fence.set(.init(name: "Plan: reads only") { method, _ in Fence.isRead(method) })
+        plan = try await planAgain(session, profile, items, store, require)
+        try require("Plan after removing the frequency and retries: nothing to do", isNothingToDo(plan), note: describe(plan))
+        try await readBackSchedule(plan, tenant: tenant, scheduled: false, require: require, attempt: attempt)
+
         // 8. Removal with the app's own deletion path: a Plan without the
         // items lists them as orphans; only this run's are ticked.
         var emptied = profile
@@ -681,8 +779,8 @@ struct LiveLifecycleTests {
         plan = try await planAgain(session, emptied, items, store, require)
         let runIDs = Set(tenant.runObjects().filter { $0.resource != "groups" }.map { $0.id.lowercased() })
         let ticked = plan.orphans.filter { runIDs.contains($0.objectID.lowercased()) }
-        try require("the deletion Plan lists this run's five objects as orphans",
-                    ticked.count == 5 && Set(ticked.map { $0.objectID.lowercased() }) == runIDs
+        try require("the deletion Plan lists this run's seven objects as orphans",
+                    ticked.count == Self.itemCount && Set(ticked.map { $0.objectID.lowercased() }) == runIDs
                         && ticked.allSatisfy { $0.displayName.hasPrefix(run.prefix) },
                     note: "\(ticked.count) of this run's objects ticked; \(plan.orphans.count - ticked.count) others left unticked")
         let deletions = ticked.count
@@ -695,7 +793,7 @@ struct LiveLifecycleTests {
             Fence.isRead(method) || (method == "DELETE" && deletable.contains(Fence.segments(path).last?.lowercased() ?? ""))
         })
         await session.apply(profile: emptied, plan: plan, deleteOrphanIDs: Set(ticked.map(\.objectID)), items: items, sourceStore: store)
-        try require("Apply deletes this run's five objects, nothing else",
+        try require("Apply deletes this run's seven objects, nothing else",
                     applyFailures().isEmpty && fence.refusals.isEmpty && fence.writes.suffix(deletions).allSatisfy { $0.hasPrefix("DELETE ") }
                         && tenant.runObjects().filter({ $0.resource != "groups" }).isEmpty,
                     note: (applyFailures() + fence.refusals).joined(separator: "; "))
@@ -709,7 +807,7 @@ struct LiveLifecycleTests {
                 stillThere.append("\(orphan.displayName): \(failure(error))")
             }
         }
-        try require("read back: the five objects are gone", stillThere.isEmpty, note: stillThere.joined(separator: "; "))
+        try require("read back: the seven objects are gone", stillThere.isEmpty, note: stillThere.joined(separator: "; "))
 
         // 9. The group: removed by the test code, then from the recycle bin.
         try await attempt("remove the test group") {
@@ -902,7 +1000,39 @@ struct LiveLifecycleTests {
     /// Nothing to create, update or delete (assignments aside: bug 1).
     private func isNothingToDo(_ plan: Plan) -> Bool {
         !plan.hasErrors && plan.createCount == 0 && plan.updateCount == 0 && plan.unchangedCount == plan.actions.count
-            && plan.actions.count == 5
+            && plan.actions.count == Self.itemCount
+    }
+
+    /// The baseline's files.
+    private static let itemCount = 7
+    /// The items assigned with the run's own filter, and their collections:
+    /// the two whose `/assign` and `/assignments` are on Graph v1.0.
+    private static let filtered: Set<ItemType> = [.compliancePolicy, .customConfiguration]
+    private static let filteredCollections: Set<TenantCollection> = [.compliancePolicies, .deviceConfigurations]
+
+    /// Reads the scheduled script back: a day and two retries as deployed,
+    /// or "not configured" (PT0S, P0D or no value) and no retries after its
+    /// "# intune:" line was removed.
+    private func readBackSchedule(_ plan: Plan, tenant: LiveTenant, scheduled: Bool,
+                                  require: (String, Bool, String?) throws -> Void,
+                                  attempt: (String, () async throws -> Data) async throws -> Data) async throws {
+        let name = scheduled ? "read back: the scheduled script runs every day with 2 retries"
+            : "read back: the script without a frequency runs once, without retries"
+        guard let action = plan.actions.first(where: { $0.collection == .shellScripts && $0.displayName.contains("scheduled") }),
+              let id = action.existingObjectID else {
+            try require(name, false, "the scheduled script has no object")
+            return
+        }
+        let body = try await attempt("read back the scheduled script") {
+            try await tenant.api.getRaw("\(action.collection.listPath)/\(id)", version: action.collection.version)
+        }
+        let object = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any] ?? [:]
+        let frequency = object["executionFrequency"] as? String
+        let retries = object["retryCount"] as? Int
+        let passed = scheduled
+            ? (frequency == "P1D" || frequency == "PT1440M" || frequency == "PT24H") && retries == 2
+            : (frequency == nil || frequency == "PT0S" || frequency == "P0D") && (retries ?? 0) == 0
+        try require(name, passed, "executionFrequency \(frequency ?? "none"), retryCount \(retries.map(String.init) ?? "none")")
     }
 
     private func describe(_ plan: Plan) -> String {
@@ -917,6 +1047,9 @@ struct LiveLifecycleTests {
                           require: (String, Bool, String?) throws -> Void,
                           attempt: (String, () async throws -> Data) async throws -> Data) async throws {
         var problems: [String] = []
+        var filterProblems: [String] = []
+        // the run's filter, as the Plan matched it
+        let filterID = plan.actions.first { $0.collection == .assignmentFilters }?.existingObjectID?.lowercased()
         for action in plan.actions {
             guard let id = action.existingObjectID else { problems.append("\(action.displayName): no object"); continue }
             let path = "\(action.collection.listPath)/\(id)"
@@ -935,8 +1068,8 @@ struct LiveLifecycleTests {
                 (object["scriptContent"] as? String).flatMap { Data(base64Encoded: $0) }.map { String(decoding: $0, as: UTF8.self) } ?? ""
             }
             switch action.collection {
-            case .shellScripts where !script().contains(scriptText):
-                problems.append("script: its content isn't the file's")
+            case .shellScripts where !script().contains(action.displayName.contains("scheduled") ? "JTKTEST scheduled" : scriptText):
+                problems.append("script \(action.displayName): its content isn't the file's")
             case .customAttributes where !script().contains("battery"):
                 problems.append("custom attribute: its content isn't the file's")
             case .assignmentFilters where !(object["rule"] as? String ?? "").contains("JTKTEST-no-such-device"):
@@ -979,9 +1112,26 @@ struct LiveLifecycleTests {
                 $0["@odata.type"] as? String == "#microsoft.graph.groupAssignmentTarget" && ($0["groupId"] as? String)?.lowercased() == groupID
             }
             if !onlyTheGroup { problems.append("\(action.collection.displayName): assigned to \(targets.count) targets, not only the test group") }
+            // The filter as Graph returns it: the run's own, in include
+            // mode, on the two v1.0 collections; none anywhere else.
+            let filters = targets.map { target -> String in
+                let id = (target["deviceAndAppManagementAssignmentFilterId"] as? String)?.lowercased() ?? ""
+                let type = target["deviceAndAppManagementAssignmentFilterType"] as? String ?? "none"
+                return id.isEmpty || type == "none" ? "none" : "\(type) \(id)"
+            }
+            if Self.filteredCollections.contains(action.collection) {
+                let expected = filterID.map { "include \($0)" } ?? "the run's filter (not found in the Plan)"
+                if filters != [expected] {
+                    filterProblems.append("\(action.collection.displayName): \(filters.joined(separator: ", ")) instead of the run's filter in include mode")
+                }
+            } else if filters.contains(where: { $0 != "none" }) {
+                filterProblems.append("\(action.collection.displayName): a filter where none was asked")
+            }
         }
         try require("read back: names, identity and profile tags, content and assignments match", problems.isEmpty,
                     problems.joined(separator: "; "))
+        try require("read back: the compliance policy and the custom configuration carry the run's filter in include mode (v1.0)",
+                    filterProblems.isEmpty, filterProblems.joined(separator: "; "))
     }
 }
 

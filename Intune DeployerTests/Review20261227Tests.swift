@@ -304,3 +304,46 @@ struct ImportedSourceTests {
         #expect(try JSONDecoder().decode(TenantProfile.self, from: older).importedSources == nil)
     }
 }
+
+// MARK: - The live check's new files
+
+@Suite("The live check's scheduled script and custom configuration")
+struct LiveBaselineFileTests {
+
+    @MainActor
+    @Test("They scan as a script with a daily frequency and two retries, and a custom configuration, and build")
+    func scanAndBuild() async throws {
+        let (store, root) = try await scannedStore([
+            "Scripts/scheduled.sh": LiveBaseline.scheduledScript(withSchedule: true),
+            "Custom Configuration/dock.mobileconfig": LiveBaseline.dockProfile,
+        ])
+        defer { try? FileManager.default.removeItem(at: root) }
+        let items = allItems(store)
+        let script = try #require(items.first { $0.type == .shellScript })
+        #expect(script.scriptSettings?.frequencyMinutes == 1440)
+        #expect(script.scriptSettings?.retries == 2)
+        let profile = try #require(items.first { $0.type == .customConfiguration })
+        #expect(profile.displayName == "macOS - Custom - Dock")
+        #expect(profile.platform == .macOS)
+
+        let built = try PayloadBuilder.build(item: script, fileData: Data(LiveBaseline.scheduledScript(withSchedule: true).utf8),
+                                             namingPrefix: "JTKTEST X", variables: [:])
+        let body = try #require(try JSONSerialization.jsonObject(with: built.body) as? [String: Any])
+        #expect(body["executionFrequency"] as? String == "P1D")
+        #expect(body["retryCount"] as? Int == 2)
+        _ = try PayloadBuilder.build(item: profile, fileData: Data(LiveBaseline.dockProfile.utf8), namingPrefix: "JTKTEST X", variables: [:])
+    }
+
+    @MainActor
+    @Test("Without its # intune: line the script is sent as run once, without retries")
+    func withoutSchedule() async throws {
+        let (store, root) = try await scannedStore(["Scripts/scheduled.sh": LiveBaseline.scheduledScript(withSchedule: false)])
+        defer { try? FileManager.default.removeItem(at: root) }
+        let script = try #require(allItems(store).first)
+        let built = try PayloadBuilder.build(item: script, fileData: Data(LiveBaseline.scheduledScript(withSchedule: false).utf8),
+                                             namingPrefix: "JTKTEST X", variables: [:])
+        let body = try #require(try JSONSerialization.jsonObject(with: built.body) as? [String: Any])
+        #expect(body["executionFrequency"] as? String == "PT0S")
+        #expect(body["retryCount"] as? Int == 0)
+    }
+}
