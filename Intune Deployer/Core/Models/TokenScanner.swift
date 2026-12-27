@@ -14,11 +14,13 @@ nonisolated enum TokenScanner {
     }
 
     /// Returns the unique token names found in `text`, sorted alphabetically.
-    /// Intune's own device-side tokens (`IntuneTokens`) aren't the app's
-    /// variables and aren't listed.
-    static func tokens(in text: String) -> [String] {
+    /// - Parameter keepsIntuneTokens: the item's `ItemType.keepsIntuneTokens`.
+    ///   With it, Intune's own device-side tokens (`IntuneTokens`) aren't the
+    ///   app's variables and aren't listed.
+    static func tokens(in text: String, keepsIntuneTokens: Bool) -> [String] {
         var names = Set<String>()
-        for match in text.matches(of: tokenPattern) where !IntuneTokens.isReserved(String(match.1)) {
+        for match in text.matches(of: tokenPattern)
+        where !(keepsIntuneTokens && IntuneTokens.isReserved(String(match.1))) {
             names.insert(String(match.1))
         }
         return names.sorted()
@@ -27,9 +29,13 @@ nonisolated enum TokenScanner {
 
 /// Tokens Intune itself fills in on the device, such as `{{serialnumber}}`
 /// in a custom profile or app configuration, and `{{UserPrincipalName}}` in
-/// certificate and Wi-Fi profiles. The app leaves them in place for Intune,
-/// unless the tenant profile defines a variable of exactly that name.
-/// Compared without case: Intune's tables write them in both forms.
+/// certificate and Wi-Fi profiles. The app leaves them in place for Intune
+/// only in configuration profiles and Settings Catalog items
+/// (`ItemType.keepsIntuneTokens`), and only when the tenant profile has no
+/// variable of exactly that name: Intune fills in no tokens in a script, a
+/// custom attribute, a compliance policy or a filter, so there such a token
+/// is a variable like any other. Compared without case: Intune's tables
+/// write them in both forms.
 nonisolated enum IntuneTokens {
     static let names: Set<String> = [
         // device
