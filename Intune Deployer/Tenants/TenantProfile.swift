@@ -34,6 +34,43 @@ nonisolated struct TenantProfile: Identifiable, Codable, Sendable, Hashable {
     /// profile with a domain learns it at sign-in or at its first checked
     /// request. Only valid while `tenantID` is still what it was learned for.
     var signedInTenant: SignedInTenant?
+    /// Set when the profile was imported and its chosen items may come from
+    /// a source that isn't on this Mac; nil for a profile made here, and
+    /// once that is settled (`settlingImportedSources`). Never exported.
+    var importedSources: ImportedSources?
+
+    /// What an import knew about the sources the profile was exported with.
+    nonisolated struct ImportedSources: Codable, Sendable, Hashable {
+        /// The keys (`BaselineSource.identityKey`) of the sources the export
+        /// named that aren't on this Mac. While one is still missing, chosen
+        /// items that aren't found may be its items: Plan doesn't run.
+        var awaited: [String]
+        /// The export named no sources (an older export) and some chosen
+        /// items weren't found: the app can't tell whether they left the
+        /// baseline or their source isn't here, so their objects aren't
+        /// offered for deletion.
+        var unknown: Bool
+    }
+
+    /// The awaited sources that still aren't on this Mac.
+    func awaitedSources(presentKeys: Set<String>) -> [String] {
+        (importedSources?.awaited ?? []).filter { !presentKeys.contains($0) }
+    }
+
+    /// The profile once its import is (partly) settled: a source that has
+    /// arrived is no longer awaited, and an import without a list of sources
+    /// is settled when every chosen item is found. From then on a chosen
+    /// item that goes missing has left the baseline.
+    /// - Parameter allFound: every chosen item is in the scanned sources,
+    ///   and every source is scanned.
+    func settlingImportedSources(presentKeys: Set<String>, allFound: Bool) -> TenantProfile {
+        guard var imported = importedSources else { return self }
+        imported.awaited = awaitedSources(presentKeys: presentKeys)
+        if allFound { imported.unknown = false }
+        var settled = self
+        settled.importedSources = imported.awaited.isEmpty && !imported.unknown ? nil : imported
+        return settled
+    }
 
     /// The tenant ID a sign-in named, for the tenant field as it was then.
     nonisolated struct SignedInTenant: Codable, Sendable, Hashable {
@@ -74,7 +111,8 @@ nonisolated struct TenantProfile: Identifiable, Codable, Sendable, Hashable {
     /// The keys in tenants.json and exported profiles. Never rename them.
     private enum CodingKeys: String, CodingKey {
         case id, displayName, clientID, tenantID, namingPrefix, variables, selectedItemIDs,
-             assignments, defaultAssignments, allowGroupCreation, accountIdentifier, signedInTenant
+             assignments, defaultAssignments, allowGroupCreation, accountIdentifier, signedInTenant,
+             importedSources
     }
 
     /// Tolerant decoding so profiles saved by earlier builds (without
@@ -93,6 +131,7 @@ nonisolated struct TenantProfile: Identifiable, Codable, Sendable, Hashable {
         allowGroupCreation = try container.decodeIfPresent(Bool.self, forKey: .allowGroupCreation) ?? false
         accountIdentifier = try container.decodeIfPresent(String.self, forKey: .accountIdentifier)
         signedInTenant = try? container.decodeIfPresent(SignedInTenant.self, forKey: .signedInTenant)
+        importedSources = try? container.decodeIfPresent(ImportedSources.self, forKey: .importedSources)
     }
 
     /// The same keys and shape as before. The chosen items are written in
@@ -111,6 +150,7 @@ nonisolated struct TenantProfile: Identifiable, Codable, Sendable, Hashable {
         try container.encode(allowGroupCreation, forKey: .allowGroupCreation)
         try container.encodeIfPresent(accountIdentifier, forKey: .accountIdentifier)
         try container.encodeIfPresent(signedInTenant, forKey: .signedInTenant)
+        try container.encodeIfPresent(importedSources, forKey: .importedSources)
     }
 
     /// The tenant field as compared: trimmed and lowercased.

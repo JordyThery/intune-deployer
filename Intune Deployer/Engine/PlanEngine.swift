@@ -78,6 +78,10 @@ nonisolated struct PlanInput: Sendable {
     /// naming prefix it then claims tagged objects that have no profile tag
     /// (`ItemIdentity.belongs`).
     var isOnlyProfileForTenant = false
+    /// Item IDs whose objects are never listed as orphans: chosen items
+    /// that aren't in the sources of a profile imported without a list of
+    /// its sources (`TenantProfile.ImportedSources.unknown`).
+    var withheldOrphanIDs: Set<String> = []
     /// Why objects deployed before profile tags can't be claimed (a tenant
     /// ID isn't known); shown when such objects are left out.
     var unclaimedOlderObjectsNote: String?
@@ -386,7 +390,7 @@ nonisolated enum PlanEngine {
         for (collection, objects) in input.existingObjects {
             for object in objects {
                 guard let shortID = object.taggedShortID, !matchedObjectIDs.contains(object.id),
-                      !failedItemIDs.contains(shortID) else { continue }
+                      !failedItemIDs.contains(shortID), !input.withheldOrphanIDs.contains(shortID) else { continue }
                 let belongs = ItemIdentity.belongs(description: object.description, displayName: object.displayName,
                                                    to: input.profile, isOnlyProfileForTenant: input.isOnlyProfileForTenant)
                 // would be this profile's if its tenant ID were known
