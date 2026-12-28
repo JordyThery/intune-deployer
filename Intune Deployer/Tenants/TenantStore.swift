@@ -119,6 +119,22 @@ final class TenantStore {
         connections.reload()
     }
 
+    /// An imported profile before a Plan: a source it was exported with
+    /// that is on this Mac now is no longer awaited, and an import without
+    /// a list of sources is settled once every chosen item is found. Saved
+    /// when it changes, so an item that goes missing later counts as having
+    /// left the baseline.
+    /// - Parameter sourcesComplete: every source is scanned and the saved
+    ///   lists could be read.
+    func settlingImport(of profile: TenantProfile, sourceKeys: Set<String>, itemIDs: Set<String>,
+                        sourcesComplete: Bool) -> TenantProfile {
+        let settled = profile.settlingImportedSources(
+            presentKeys: sourceKeys,
+            allFound: sourcesComplete && profile.selectedItemIDs.isSubset(of: itemIDs))
+        if settled != profile { update(settled) }
+        return settled
+    }
+
     // MARK: - Settings › Connections
 
     /// After deleting the tenant in use, the next one takes over.
@@ -324,6 +340,7 @@ extension TenantProfile {
         }
         profile.accountIdentifier = nil
         profile.signedInTenant = nil
+        profile.importedSources = nil
         if existingIDs.contains(profile.id) {
             profile.id = UUID()
             profile.displayName += " (imported)"
@@ -351,6 +368,7 @@ extension TenantProfile {
         var exported = self
         exported.accountIdentifier = nil
         exported.signedInTenant = nil
+        exported.importedSources = nil
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         var object = try JSONSerialization.jsonObject(with: encoder.encode(exported)) as? [String: Any] ?? [:]

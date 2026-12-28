@@ -29,12 +29,17 @@ extension TenantSession {
         // a deletion offer, so the Plan waits until every source is there
         // and scanned, and until the saved lists that shape matching and
         // payloads (identities, edits, platform choices) could be read.
-        let missing = profile.selectedItemIDs.subtracting(items.map(\.id)).count
+        let missingIDs = profile.selectedItemIDs.subtracting(items.map(\.id))
+        let missing = missingIDs.count
+        // An imported profile whose export named a source that isn't on this
+        // Mac: its missing items may be that source's, so Plan waits for it.
+        let awaited = profile.awaitedSources(presentKeys: Set(sourceStore.sources.map(\.identityKey)))
         if let problem = Self.sourcesProblem(
             missing: missing,
             sourceCount: sourceStore.sources.count,
             unscanned: sourceStore.unscannedSourceNames,
-            unreadLists: sourceStore.problems) {
+            unreadLists: sourceStore.problems,
+            awaitedSources: awaited) {
             planError = problem
             return
         }
@@ -102,13 +107,17 @@ extension TenantSession {
                 isOnlyProfileForTenant: isOnlyProfile
             )
             input.unclaimedOlderObjectsNote = unclaimedNote
+            // Imported without a list of its sources: the app can't know
+            // why these items are missing, so their objects stay.
+            let withheld = profile.importedSources?.unknown == true ? missingIDs : []
+            input.withheldOrphanIDs = withheld
             var plan = await Task.detached(priority: .userInitiated) {
                 PlanEngine.makePlan(input: input)
             }.value
             // a folder matched to an earlier folder's objects by its name
             let matchedIDs = Set(plan.actions.filter { if case .create = $0.kind { false } else { true } }.map(\.id))
             plan.notes += sourceStore.reusedFolderNotes(forMatched: selected.map(\.item).filter { matchedIDs.contains($0.id) })
-            if let note = Self.missingItemsNote(missing: missing) { plan.notes.append(note) }
+            if let note = Self.missingItemsNote(missing: missing, withheld: !withheld.isEmpty) { plan.notes.append(note) }
             // Readable names for changed settings; failures fall back to IDs.
             let changes = plan.actions.flatMap(\.settingChanges)
             plan.settingDefinitions = await Self.fetchSettingDefinitions(
@@ -130,7 +139,10 @@ extension TenantSession {
     /// deletion), or chosen items are missing while there is no source or
     /// a source isn't scanned (their objects would wrongly be offered for
     /// deletion).
-    nonisolated static func sourcesProblem(missing: Int, sourceCount: Int, unscanned: [String], unreadLists: [String]) -> String? {
+    /// - Parameter awaitedSources: the keys of the sources an imported
+    ///   profile was exported with that aren't on this Mac.
+    nonisolated static func sourcesProblem(missing: Int, sourceCount: Int, unscanned: [String], unreadLists: [String],
+                                           awaitedSources: [String] = []) -> String? {
         if !unreadLists.isEmpty {
             return "Plan doesn’t run while the app’s saved data can’t be read: without it, objects could be created twice "
                 + "or offered for deletion. " + unreadLists.joined(separator: " ")
@@ -138,6 +150,14 @@ extension TenantSession {
         }
         guard missing > 0 else { return nil }
         let items = missing == 1 ? "1 chosen item isn’t" : "\(missing) chosen items aren’t"
+        if !awaitedSources.isEmpty {
+            let names = awaitedSources.map(SourceIdentity.description(ofKey:)).formatted(.list(type: .and))
+            let one = awaitedSources.count == 1
+            return "\(items) in the sources on this Mac. This profile was imported with \(names), "
+                + "which \(one ? "isn’t" : "aren’t") on this Mac. "
+                + "Plan doesn’t run, so their objects aren’t offered for deletion. "
+                + "Add \(one ? "that source" : "those sources"), then run Plan again."
+        }
         if sourceCount == 0 {
             return "\(items) in any source: this Mac has no baseline sources yet. "
                 + "Plan doesn’t run, so their objects aren’t offered for deletion. Add the folder or repository, then run Plan again."
@@ -150,8 +170,18 @@ extension TenantSession {
 
     /// The Plan's note when chosen items left every (scanned) source: their
     /// objects are listed as orphans, so say why.
-    nonisolated static func missingItemsNote(missing: Int) -> String? {
+    /// - Parameter withheld: the profile was imported without a list of its
+    ///   sources, so their objects aren't listed at all.
+    nonisolated static func missingItemsNote(missing: Int, withheld: Bool = false) -> String? {
         guard missing > 0 else { return nil }
+        if withheld {
+            return (missing == 1 ? "1 chosen item isn’t" : "\(missing) chosen items aren’t")
+                + " in the sources on this Mac. This profile was imported without a list of its sources, "
+                + "so the app can’t tell whether \(missing == 1 ? "it" : "they") left the baseline or "
+                + "\(missing == 1 ? "its" : "their") source isn’t on this Mac: "
+                + "\(missing == 1 ? "its object isn’t" : "their objects aren’t") offered for deletion. "
+                + "Add the source and run Plan again."
+        }
         return missing == 1
             ? "1 chosen item is no longer in the sources; its object, if deployed, is listed under Orphaned."
             : "\(missing) chosen items are no longer in the sources; their objects, if deployed, are listed under Orphaned."
@@ -248,7 +278,8 @@ extension TenantSession {
     /// assignments can't be read is left out: Apply then sends them. Custom
     /// attribute scripts have no `…/assignments` route (Graph answers 400):
     /// their assignments are read expanded. Assignment filters have no
-    /// assignments, so nothing is asked for them. Stop ends the Plan.
+    /// assignments, so nothing is asked for them. Always read on beta
+    /// (`assignmentVersion`): v1.0 leaves the filter out. Stop ends the Plan.
     private func fetchAssignments(of existing: [TenantCollection: [RemoteObject]], itemIDs: Set<String>,
                                   client: Graph.Client) async throws -> [String: Set<AssignmentEntry>] {
         var result: [String: Set<AssignmentEntry>] = [:]
@@ -257,9 +288,9 @@ extension TenantSession {
                 let path = "\(collection.listPath)/\(object.id)"
                 var entries: [Any]?
                 if collection != .customAttributes,
-                   let list = try await Self.unlessUnreadable({ try await client.listRaw("\(path)/assignments", version: collection.version) }) {
+                   let list = try await Self.unlessUnreadable({ try await client.listRaw("\(path)/assignments", version: collection.assignmentVersion) }) {
                     entries = list.compactMap { try? JSONSerialization.jsonObject(with: $0) }
-                } else if let body = try await Self.unlessUnreadable({ try await client.getRaw("\(path)?$expand=assignments", version: collection.version) }),
+                } else if let body = try await Self.unlessUnreadable({ try await client.getRaw("\(path)?$expand=assignments", version: collection.assignmentVersion) }),
                           let dict = try? JSONSerialization.jsonObject(with: body) as? [String: Any],
                           let expanded = dict["assignments"] as? [Any] {
                     entries = expanded
@@ -650,18 +681,7 @@ extension TenantSession {
             }
         }
 
-        // 4. Orphans — only the ones the user explicitly ticked.
-        for orphan in plan.orphans where deleteOrphanIDs.contains(orphan.objectID) {
-            if stopped { break }
-            do {
-                try await client.delete("\(orphan.collection.listPath)/\(orphan.objectID)", version: orphan.collection.version)
-                report("Delete orphan \(orphan.displayName)", .success)
-            } catch {
-                fail("Delete orphan \(orphan.displayName)", error, changes: true)
-            }
-        }
-
-        // 5. Assignments, last.
+        // 4. Assignments, after every object exists.
         for (action, objectID) in assignmentQueue {
             if stopped { break }
             guard let assignments = action.assignments else { continue }
@@ -679,7 +699,27 @@ extension TenantSession {
                 fail("Assign \(action.displayName)", error, changes: true)
             }
         }
+
+        // 5. Orphans, only the ones the user explicitly ticked, after the
+        // assignments: Intune refuses to delete a filter an assignment still
+        // names, and the assignments above are what stops naming it. Filters
+        // go last, after the orphans that may use them.
+        for orphan in Self.deletionOrder(plan.orphans) where deleteOrphanIDs.contains(orphan.objectID) {
+            if stopped { break }
+            do {
+                try await client.delete("\(orphan.collection.listPath)/\(orphan.objectID)", version: orphan.collection.version)
+                report("Delete orphan \(orphan.displayName)", .success)
+            } catch {
+                fail("Delete orphan \(orphan.displayName)", error, changes: true)
+            }
+        }
         return true
+    }
+
+    /// The orphans in the order they are deleted: as the Plan lists them,
+    /// with the assignment filters last.
+    nonisolated static func deletionOrder(_ orphans: [OrphanedObject]) -> [OrphanedObject] {
+        orphans.filter { $0.collection != .assignmentFilters } + orphans.filter { $0.collection == .assignmentFilters }
     }
 
     // MARK: - Apply helpers
@@ -775,7 +815,7 @@ extension TenantSession {
                                                  createdGroupIDs: createdGroupIDs, createdFilterIDs: createdFilterIDs)
         let body = try JSONSerialization.data(withJSONObject: [AssignmentBody.parameterName(for: action.collection): entries])
         // replaces the assignments, so sending it twice does no harm
-        try await client.post("\(action.collection.listPath)/\(objectID)/assign", version: action.collection.version, body: body,
+        try await client.post("\(action.collection.listPath)/\(objectID)/assign", version: action.collection.assignmentVersion, body: body,
                               safeToRepeat: true)
     }
 

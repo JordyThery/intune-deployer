@@ -104,4 +104,15 @@ nonisolated struct BaselineSource: Identifiable, Codable, Sendable, Hashable {
 nonisolated struct SourceIdentity: Codable, Sendable, Hashable {
     let key: String
     let sourceID: UUID
+
+    /// A key as a message names it: "the GitHub repository contoso/baseline"
+    /// (with its subfolder) or "the folder “baseline”". Keys are lowercase.
+    static func description(ofKey key: String) -> String {
+        if key.hasPrefix("github:") {
+            let path = key.dropFirst("github:".count).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            return "the GitHub repository \(path)"
+        }
+        if key.hasPrefix("folder:") { return "the folder “\(key.dropFirst("folder:".count))”" }
+        return "“\(key)”"
+    }
 }

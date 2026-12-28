@@ -207,6 +207,7 @@ struct IdentityAndTokenTests {
         let text = """
         {"a": "{{Zebra}}", "b": "{{ Alpha }}", "c": "{{Zebra}}", "d": "{{not-a-token}}", "e": "{single}"}
         """
-        #expect(TokenScanner.tokens(in: text) == ["Alpha", "Zebra"])
+        #expect(TokenScanner.tokens(in: text, keepsIntuneTokens: true) == ["Alpha", "Zebra"])
+        #expect(TokenScanner.tokens(in: text, keepsIntuneTokens: false) == ["Alpha", "Zebra"])
     }
 }

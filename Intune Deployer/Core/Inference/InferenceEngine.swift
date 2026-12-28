@@ -129,7 +129,7 @@ nonisolated enum InferenceEngine {
                     platform: detection.platform,
                     displayName: detection.displayName,
                     reason: detection.reason,
-                    tokens: TokenScanner.tokens(in: text)
+                    tokens: TokenScanner.tokens(in: text, keepsIntuneTokens: detection.type.keepsIntuneTokens)
                 )
             case .skip(let reason):
                 return .skip(reason: reason)
@@ -151,7 +151,8 @@ nonisolated enum InferenceEngine {
                     platform: platform,
                     displayName: detection.displayName,
                     reason: detection.reason,
-                    tokens: TokenScanner.tokens(in: detection.scannableText ?? "")
+                    tokens: TokenScanner.tokens(in: detection.scannableText ?? "",
+                                                keepsIntuneTokens: ItemType.customConfiguration.keepsIntuneTokens)
                 )
             case .skip(let reason):
                 return .skip(reason: reason)
@@ -167,7 +168,8 @@ nonisolated enum InferenceEngine {
                 return .skip(reason: "Not UTF-8 text. Save the script as UTF-8 to deploy it.")
             }
             let directive = ScriptDirective.parse(scriptText: text)
-            let tokens = TokenScanner.tokens(in: text)
+            // a script or a custom attribute: Intune fills in no tokens there
+            let tokens = TokenScanner.tokens(in: text, keepsIntuneTokens: false)
             // A misspelled key in the header is shown with the detection.
             let ignored = directive.unknownKeys.isEmpty ? ""
                 : ". Ignored in the # intune: line: \(directive.unknownKeys.joined(separator: ", "))"

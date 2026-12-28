@@ -49,19 +49,21 @@ struct VariableSubstitutionTests {
         #expect(result.unresolved == ["A"])
     }
 
-    @Test("Intune's own tokens stay for Intune unless a variable has that name")
+    @Test("In a profile, Intune's own tokens stay for Intune unless a variable has that name")
     func intuneTokensPassThrough() {
         let text = "<string>Mac-{{serialnumber}}</string><string>{{UserPrincipalName}}</string><string>{{OrgName}}</string>"
-        let result = VariableSubstitution.substitute(text, variables: ["OrgName": "Contoso"], escaping: .xml)
+        let result = VariableSubstitution.substitute(text, variables: ["OrgName": "Contoso"], escaping: .xml,
+                                                     keepsIntuneTokens: true)
         #expect(result.text == "<string>Mac-{{serialnumber}}</string><string>{{UserPrincipalName}}</string><string>Contoso</string>")
         #expect(result.unresolved.isEmpty)
-        #expect(TokenScanner.tokens(in: text) == ["OrgName"])
+        #expect(TokenScanner.tokens(in: text, keepsIntuneTokens: true) == ["OrgName"])
 
         // a variable of exactly that name still wins
-        let named = VariableSubstitution.substitute("{{serialnumber}}", variables: ["serialnumber": "X"])
+        let named = VariableSubstitution.substitute("{{serialnumber}}", variables: ["serialnumber": "X"], keepsIntuneTokens: true)
         #expect(named.text == "X")
         // an app variable that merely starts like one is still required
-        #expect(VariableSubstitution.substitute("{{serialnumberPrefix}}", variables: [:]).unresolved == ["serialnumberPrefix"])
+        #expect(VariableSubstitution.substitute("{{serialnumberPrefix}}", variables: [:], keepsIntuneTokens: true).unresolved
+                == ["serialnumberPrefix"])
     }
 }
 

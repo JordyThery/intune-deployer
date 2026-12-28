@@ -4,7 +4,9 @@
 
 ### Fixed
 - Plan no longer runs when chosen items are missing because this Mac has no baseline sources yet (for example right after importing a tenant profile), or while the app’s saved sources, item edits, platform choices or source history can’t be read. Their objects are no longer offered for deletion in that case. When chosen items have left the sources, the Plan now says why their objects are listed under Orphaned.
-- Intune’s own tokens, such as `{{serialnumber}}` or `{{userprincipalname}}`, no longer block the Plan as unresolved variables: they are sent as they are, for Intune to fill in on the device.
+- In configuration profiles and Settings Catalog items, Intune’s own tokens, such as `{{serialnumber}}` or `{{userprincipalname}}`, no longer block the Plan as unresolved variables: they are sent as they are, for Intune to fill in on the device, unless the tenant profile has a variable of that name. In scripts, custom attributes, compliance policies and filters, where Intune fills in nothing, they remain variables.
+- Plan also doesn’t run for an imported tenant profile while a source it was exported with isn’t on this Mac: the message names the source, and the objects of its items aren’t offered for deletion. For a profile exported by an earlier version, which doesn’t list its sources, the objects of chosen items that aren’t found are left out of the Orphaned list, and the Plan says why.
+- Apply deletes the orphaned objects you ticked after it has sent the assignments, and filters last, so a filter that an assignment stopped using in the same Apply can be deleted.
 - Removing `frequency=` or `retries=` from a script’s `# intune:` line now resets the script in Intune to run once without retries, instead of keeping the earlier schedule.
 - An app’s publisher, and a Mac app’s minimum macOS version, changed in the Intune admin center are kept: the Plan no longer lists them as updates and Apply no longer sets them back.
 - Adding a custom attributes folder, or the iOS and iPadOS folder of a tenant export (or one of its folders), as a source now detects its scripts as custom attributes and its profiles as iOS/iPadOS profiles, as when a folder above it is added.
@@ -12,6 +14,7 @@
 - Importing a tenant profile is refused, with a request to refresh the sources first, while one of its sources on this Mac isn’t scanned yet, so its chosen items and assignments always carry over.
 - The Plan says when a built-in ADE filter the app created still names an earlier enrollment profile, and refuses an enrollment profile name with a quotation mark, which the filter’s rule can’t hold.
 - Missing groups whose names differ only in upper and lower case are created once.
+- An assignment filter on a compliance policy or a custom configuration profile was applied in Intune, but the app couldn’t read it back: every Plan listed that assignment as still to send, and Apply sent it again. The Plan now sees the filter and has nothing to do when it is in place. If the filter is missing from such an assignment in Intune, the Plan counts the assignment, and running Plan and Apply again puts the filter back.
 
 ## 1.7.1 — 2026-11-28
 

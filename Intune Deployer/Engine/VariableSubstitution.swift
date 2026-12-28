@@ -1,9 +1,10 @@
 import Foundation
 
 /// Substitutes `{{TokenName}}` placeholders with tenant profile variables.
-/// Apply is blocked while any selected item has unresolved tokens. Intune's
-/// own tokens (`IntuneTokens`) without a variable of that name stay as they
-/// are and aren't unresolved.
+/// Apply is blocked while any selected item has unresolved tokens. In a
+/// configuration profile or a Settings Catalog item, Intune's own tokens
+/// (`IntuneTokens`) stay as they are and aren't unresolved, unless the
+/// tenant profile has a variable of that name (an empty one is unresolved).
 nonisolated enum VariableSubstitution {
     /// How substituted values are escaped so they cannot break the document.
     enum Escaping: Sendable {
@@ -51,15 +52,21 @@ nonisolated enum VariableSubstitution {
         let unresolved: [String]
     }
 
-    static func substitute(_ text: String, variables: [String: String], escaping: Escaping = .none) -> Result {
+    /// - Parameter keepsIntuneTokens: the item's `ItemType.keepsIntuneTokens`;
+    ///   off for everything Intune fills in no tokens for.
+    static func substitute(_ text: String, variables: [String: String], escaping: Escaping = .none,
+                           keepsIntuneTokens: Bool = false) -> Result {
         var unresolved = Set<String>()
         let substituted = text.replacing(TokenScanner.tokenPattern) { match in
             let name = String(match.1)
             if let value = variables[name], !value.isEmpty {
                 return escaping.escape(value)
             }
-            // Intune fills its own tokens in on the device.
-            if !IntuneTokens.isReserved(name) { unresolved.insert(name) }
+            // Intune fills its own tokens in on the device, in the items it
+            // does that for. A variable of that name, also an empty one,
+            // makes the token the app's.
+            let leftForIntune = keepsIntuneTokens && variables[name] == nil && IntuneTokens.isReserved(name)
+            if !leftForIntune { unresolved.insert(name) }
             return String(match.0) // leave the placeholder in place
         }
         return Result(text: substituted, unresolved: unresolved.sorted())

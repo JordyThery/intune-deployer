@@ -81,7 +81,8 @@ nonisolated enum PayloadBuilder {
         case .shellScript, .customAttribute: .none
         default: isMobileconfig ? .xml : .json
         }
-        let substitution = VariableSubstitution.substitute(rawText, variables: variables, escaping: escaping)
+        let substitution = VariableSubstitution.substitute(rawText, variables: variables, escaping: escaping,
+                                                           keepsIntuneTokens: item.type.keepsIntuneTokens)
         guard substitution.unresolved.isEmpty else {
             throw PayloadError.unresolvedTokens(substitution.unresolved)
         }

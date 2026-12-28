@@ -71,6 +71,13 @@ nonisolated enum ItemType: String, Codable, CaseIterable, Sendable, Hashable {
     /// App packages: .pkg/.dmg (macOS) and .ipa (iOS/iPadOS).
     case app
 
+    /// Whether Intune fills in its own `{{…}}` tokens (`IntuneTokens`) in
+    /// this kind of object on the device: configuration profiles and
+    /// Settings Catalog items only.
+    var keepsIntuneTokens: Bool {
+        self == .customConfiguration || self == .settingsCatalog
+    }
+
     var displayName: String {
         switch self {
         case .settingsCatalog: "Settings Catalog"

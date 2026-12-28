@@ -48,11 +48,23 @@ struct PlanView: View {
         .onDisappear { session.sheetDisappeared(.plan) }
         .task {
             if session.currentPlan == nil && !session.isPlanning {
+                // An imported profile: a source that has arrived is no
+                // longer awaited (saved, so a file that leaves it later is
+                // an orphan again).
+                let profile = settledProfile
                 await session.plan(profile: profile, items: items, sourceStore: sourceStore,
                                    isOnlyProfileForTenant: tenantStore.isOnlyProfile(forTenantOf: profile),
                                    unclaimedOlderObjectsNote: tenantStore.unclaimedOlderObjectsNote(for: profile))
             }
         }
+    }
+
+    /// The profile for the Plan, with its import settled as far as the
+    /// sources on this Mac allow (`TenantStore.settlingImport`).
+    private var settledProfile: TenantProfile {
+        tenantStore.settlingImport(of: profile, sourceKeys: Set(sourceStore.sources.map(\.identityKey)),
+                                   itemIDs: Set(items.map(\.id)),
+                                   sourcesComplete: sourceStore.unscannedSourceNames.isEmpty && sourceStore.problems.isEmpty)
     }
 
     private var header: some View {

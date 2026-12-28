@@ -177,6 +177,15 @@ final class SourceStore {
                 }
             }
         }
+        // What Plan needs to know later: which of the export's sources
+        // aren't on this Mac, or that the export didn't say (an older one)
+        // while chosen items aren't found here.
+        let present = Set(sources.map(\.identityKey))
+        let awaited = Set(imported.map(\.key)).subtracting(present).sorted()
+        let known = Set(sources.flatMap { scanResults[$0.id]?.items ?? [] }.map(\.id))
+        let unknown = imported.isEmpty && !profile.selectedItemIDs.isSubset(of: known)
+        profile.importedSources = awaited.isEmpty && !unknown ? nil
+            : TenantProfile.ImportedSources(awaited: awaited, unknown: unknown)
         return profile
     }
 

@@ -311,8 +311,9 @@ nonisolated enum AssignmentBody {
 
 /// One assignment, compared the same way whether built for `/assign` or
 /// read from the tenant: target type,
-/// group, filter and its mode, and (apps) install intent. Case and Graph's
-/// "no filter" forms don't count.
+/// group, filter and its mode, and (apps) install intent. Case, Graph's
+/// "no filter" forms and a configuration profile's default intent
+/// (`apply`) don't count.
 nonisolated struct AssignmentEntry: Hashable, Sendable {
     var targetType: String
     var groupID: String?
@@ -331,7 +332,11 @@ nonisolated struct AssignmentEntry: Hashable, Sendable {
             filterID = filter
             filterType = (target["deviceAndAppManagementAssignmentFilterType"] as? String)?.lowercased()
         }
-        intent = (entry["intent"] as? String)?.lowercased()
+        // Beta returns a configuration profile's assignment with
+        // `intent: apply`, the default the app never sends (seen live
+        // 2026-12-28): the same as none. `remove` stays a difference.
+        let read = (entry["intent"] as? String)?.lowercased()
+        intent = read == "apply" ? nil : read
     }
 
     /// The entries Apply would send, nil while a group or filter is still to
