@@ -14,6 +14,7 @@
 - Importing a tenant profile is refused, with a request to refresh the sources first, while one of its sources on this Mac isn’t scanned yet, so its chosen items and assignments always carry over.
 - The Plan says when a built-in ADE filter the app created still names an earlier enrollment profile, and refuses an enrollment profile name with a quotation mark, which the filter’s rule can’t hold.
 - Missing groups whose names differ only in upper and lower case are created once.
+- An assignment filter on a compliance policy or a custom configuration profile was applied in Intune, but the app couldn’t read it back: every Plan listed that assignment as still to send, and Apply sent it again. The Plan now sees the filter and has nothing to do when it is in place. If the filter is missing from such an assignment in Intune, the Plan counts the assignment, and running Plan and Apply again puts the filter back.
 
 ## 1.7.1 — 2026-11-28
 

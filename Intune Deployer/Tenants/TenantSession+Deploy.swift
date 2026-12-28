@@ -278,7 +278,8 @@ extension TenantSession {
     /// assignments can't be read is left out: Apply then sends them. Custom
     /// attribute scripts have no `…/assignments` route (Graph answers 400):
     /// their assignments are read expanded. Assignment filters have no
-    /// assignments, so nothing is asked for them. Stop ends the Plan.
+    /// assignments, so nothing is asked for them. Always read on beta
+    /// (`assignmentVersion`): v1.0 leaves the filter out. Stop ends the Plan.
     private func fetchAssignments(of existing: [TenantCollection: [RemoteObject]], itemIDs: Set<String>,
                                   client: Graph.Client) async throws -> [String: Set<AssignmentEntry>] {
         var result: [String: Set<AssignmentEntry>] = [:]
@@ -287,9 +288,9 @@ extension TenantSession {
                 let path = "\(collection.listPath)/\(object.id)"
                 var entries: [Any]?
                 if collection != .customAttributes,
-                   let list = try await Self.unlessUnreadable({ try await client.listRaw("\(path)/assignments", version: collection.version) }) {
+                   let list = try await Self.unlessUnreadable({ try await client.listRaw("\(path)/assignments", version: collection.assignmentVersion) }) {
                     entries = list.compactMap { try? JSONSerialization.jsonObject(with: $0) }
-                } else if let body = try await Self.unlessUnreadable({ try await client.getRaw("\(path)?$expand=assignments", version: collection.version) }),
+                } else if let body = try await Self.unlessUnreadable({ try await client.getRaw("\(path)?$expand=assignments", version: collection.assignmentVersion) }),
                           let dict = try? JSONSerialization.jsonObject(with: body) as? [String: Any],
                           let expanded = dict["assignments"] as? [Any] {
                     entries = expanded
@@ -814,7 +815,7 @@ extension TenantSession {
                                                  createdGroupIDs: createdGroupIDs, createdFilterIDs: createdFilterIDs)
         let body = try JSONSerialization.data(withJSONObject: [AssignmentBody.parameterName(for: action.collection): entries])
         // replaces the assignments, so sending it twice does no harm
-        try await client.post("\(action.collection.listPath)/\(objectID)/assign", version: action.collection.version, body: body,
+        try await client.post("\(action.collection.listPath)/\(objectID)/assign", version: action.collection.assignmentVersion, body: body,
                               safeToRepeat: true)
     }
 

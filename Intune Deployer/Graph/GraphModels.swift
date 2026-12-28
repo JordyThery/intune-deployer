@@ -69,6 +69,14 @@ nonisolated enum TenantCollection: String, CaseIterable, Sendable, Identifiable 
         }
     }
 
+    /// The Graph version of `/assign`, `/assignments` and
+    /// `?$expand=assignments`: beta for every collection. Custom
+    /// configurations and compliance policies themselves stay on v1.0, but
+    /// v1.0 leaves an assignment's filter out when it is read (it stores
+    /// the one sent; checked live 2026-12-28), so a filter there always
+    /// looked missing.
+    var assignmentVersion: Graph.Version { .beta }
+
     var displayName: String {
         switch self {
         case .settingsCatalog: "Settings Catalog"
