@@ -625,7 +625,7 @@ struct LiveLifecycleTests {
         var profile = tenant.profile
         profile.selectedItemIDs = Set(items.map(\.id))
         // The run's own filter, by the name Apply gives it, in include mode:
-        // only on the two collections whose /assign is v1.0.
+        // only on the two collections whose objects are on v1.0.
         let filterName = PayloadBuilder.prefixed("macOS - No Device", prefix: profile.namingPrefix)
         var toGroupWithFilter = toGroup
         toGroupWithFilter.targets[0].filterName = filterName
@@ -681,7 +681,8 @@ struct LiveLifecycleTests {
         // 5. Second Plan: nothing to do; then read back.
         fence.set(.init(name: "Plan: reads only") { method, _ in Fence.isRead(method) })
         plan = try await planAgain(session, profile, items, store, require)
-        try require("second Plan: nothing to do", isNothingToDo(plan), note: describe(plan))
+        try require("second Plan: nothing to do", isNothingToDo(plan),
+                    note: describe(plan) + (await assignmentsToSend(plan, tenant: tenant)))
         try await readBack(plan, tenant: tenant, groupID: groupID, scriptText: "JTKTEST live check", require: require, attempt: attempt)
         try await readBackSchedule(plan, tenant: tenant, scheduled: true, require: require, attempt: attempt)
         try await checkGroupEmpty("after the assignments")
@@ -750,25 +751,40 @@ struct LiveLifecycleTests {
         // retries): exactly one update, which sets the script back to run
         // once without retries; then nothing to do (WATCHLIST).
         try Data(LiveBaseline.scheduledScript(withSchedule: false).utf8).write(to: root.appending(path: "Scripts/scheduled.sh"))
-        plan = try await planAgain(session, profile, items, store, require)
+        // The frequency and retries are read when the source is scanned, so
+        // scan again as the app does after a file changed: the same seven
+        // items, the script now without a schedule.
+        await store.scan(sourceID: sourceID)
+        let rescanned = store.items(for: [sourceID])
+        let unscheduled = rescanned.first { $0.relativePath.hasSuffix("scheduled.sh") }?.scriptSettings
+        try require("the source scanned again: the same seven items, the script without a frequency or retries",
+                    Set(rescanned.map(\.id)) == Set(items.map(\.id)) && rescanned.count == Self.itemCount
+                        && unscheduled?.frequencyMinutes == nil && unscheduled?.retries == nil,
+                    note: "\(rescanned.count) items")
+        plan = try await planAgain(session, profile, rescanned, store, require)
         let scheduleUpdates = plan.actions.filter { if case .update = $0.kind { true } else { false } }
         try require("Plan after removing the script's frequency and retries: one update, six unchanged",
                     !plan.hasErrors && scheduleUpdates.count == 1 && scheduleUpdates.first?.collection == .shellScripts
                         && scheduleUpdates.first?.displayName.contains("scheduled") == true
-                        && plan.unchangedCount == Self.itemCount - 1 && plan.createCount == 0, note: describe(plan))
+                        && plan.unchangedCount == Self.itemCount - 1 && plan.createCount == 0,
+                    note: describe(plan) + "; the update's changes: " + scheduleUpdates.map { action -> String in
+                        guard case .update(let changes) = action.kind else { return "" }
+                        return changes.map { $0.path == "scriptContent" ? "scriptContent" : "\($0.path) \($0.oldValue) → \($0.newValue)" }
+                            .joined(separator: ", ")
+                    }.joined(separator: "; "))
         fence.set(.init(name: "Apply: the script's update only") { method, path in
             let parts = Fence.segments(path)
             return Fence.isRead(method) || (method == "PATCH" && parts.contains("deviceShellScripts") && Fence.isID(parts.last ?? ""))
         })
         let writesBeforeSchedule = fence.writes.count
-        await session.apply(profile: profile, plan: plan, deleteOrphanIDs: [], items: items, sourceStore: store)
+        await session.apply(profile: profile, plan: plan, deleteOrphanIDs: [], items: rescanned, sourceStore: store)
         let scheduleWrites = Array(fence.writes.dropFirst(writesBeforeSchedule))
         try require("Apply the script's update: one PATCH, no assignment",
                     applyFailures().isEmpty && fence.refusals.isEmpty && scheduleWrites.count == 1
                         && scheduleWrites.allSatisfy { $0.hasPrefix("PATCH ") },
                     note: (applyFailures() + fence.refusals + scheduleWrites).joined(separator: "; "))
         fence.set(.init(name: "Plan: reads only") { method, _ in Fence.isRead(method) })
-        plan = try await planAgain(session, profile, items, store, require)
+        plan = try await planAgain(session, profile, rescanned, store, require)
         try require("Plan after removing the frequency and retries: nothing to do", isNothingToDo(plan), note: describe(plan))
         try await readBackSchedule(plan, tenant: tenant, scheduled: false, require: require, attempt: attempt)
 
@@ -997,16 +1013,50 @@ struct LiveLifecycleTests {
         return try #require(session.currentPlan)
     }
 
-    /// Nothing to create, update or delete (assignments aside: bug 1).
+    /// The assignments a Plan would send, for a failed step's note: what
+    /// Apply would send next to what the tenant returns now (read again, a
+    /// moment after the Plan read them). IDs aren't written out.
+    private func assignmentsToSend(_ plan: Plan, tenant: LiveTenant) async -> String {
+        let filterID = plan.actions.first { $0.collection == .assignmentFilters }?.existingObjectID?.lowercased()
+        func show(_ entries: Set<AssignmentEntry>?) -> String {
+            guard let entries else { return "can't be built or read" }
+            return "[" + entries.map { entry in
+                let filter = entry.filterID.map { $0 == filterID ? "the run's filter" : "another filter" } ?? "no filter"
+                return "\(entry.targetType.split(separator: ".").last ?? ""), \(filter), type \(entry.filterType ?? "none")"
+                    + (entry.intent.map { ", intent \($0)" } ?? "")
+            }.sorted().joined(separator: " | ") + "]"
+        }
+        var lines: [String] = []
+        for action in plan.actions where action.sendsAssignments {
+            let desired = action.assignments.flatMap { AssignmentEntry.desired($0, collection: action.collection) }
+            var now: Set<AssignmentEntry>?
+            if let id = action.existingObjectID {
+                let path = "\(action.collection.listPath)/\(id)"
+                if let list = try? await tenant.api.listRaw("\(path)/assignments", version: action.collection.assignmentVersion) {
+                    now = Set(list.compactMap { try? JSONSerialization.jsonObject(with: $0) }.compactMap { AssignmentEntry(graph: $0) })
+                }
+            }
+            lines.append("\(action.collection.displayName): Apply would send \(show(desired)); the tenant returns now \(show(now))"
+                         + (desired != nil && desired == now ? " (equal now)" : ""))
+        }
+        return lines.isEmpty ? "" : "; assignments to send: " + lines.joined(separator: "; ")
+    }
+
+    /// Nothing to create or update, and no assignment to send.
     private func isNothingToDo(_ plan: Plan) -> Bool {
         !plan.hasErrors && plan.createCount == 0 && plan.updateCount == 0 && plan.unchangedCount == plan.actions.count
             && plan.actions.count == Self.itemCount
+            // an assignment Apply would send is work too (a filter that
+            // isn't found, for example)
+            && plan.actions.allSatisfy { !$0.sendsAssignments }
     }
 
     /// The baseline's files.
     private static let itemCount = 7
     /// The items assigned with the run's own filter, and their collections:
-    /// the two whose `/assign` and `/assignments` are on Graph v1.0.
+    /// the two whose objects are on Graph v1.0. Their `/assign` and
+    /// `/assignments` are on beta: v1.0 stores the filter but leaves it out
+    /// when read (the first run of 2026-12-28).
     private static let filtered: Set<ItemType> = [.compliancePolicy, .customConfiguration]
     private static let filteredCollections: Set<TenantCollection> = [.compliancePolicies, .deviceConfigurations]
 
@@ -1023,16 +1073,27 @@ struct LiveLifecycleTests {
             try require(name, false, "the scheduled script has no object")
             return
         }
-        let body = try await attempt("read back the scheduled script") {
-            try await tenant.api.getRaw("\(action.collection.listPath)/\(id)", version: action.collection.version)
+        // Read up to four times over half a minute: every answer is in the
+        // note, so a change Graph shows late reads differently from one it
+        // didn't make.
+        var answers: [String] = []
+        var passed = false
+        for wait in [0, 5, 10, 15] {
+            if wait > 0 { try await Task.sleep(for: .seconds(wait)) }
+            let body = try await attempt("read back the scheduled script") {
+                try await tenant.api.getRaw("\(action.collection.listPath)/\(id)", version: action.collection.version)
+            }
+            let object = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any] ?? [:]
+            let frequency = object["executionFrequency"] as? String
+            let retries = object["retryCount"] as? Int
+            passed = scheduled
+                ? (frequency == "P1D" || frequency == "PT1440M" || frequency == "PT24H") && retries == 2
+                : (frequency == nil || frequency == "PT0S" || frequency == "P0D") && (retries ?? 0) == 0
+            answers.append("executionFrequency \(frequency ?? "none"), retryCount \(retries.map(String.init) ?? "none")")
+            if passed { break }
         }
-        let object = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any] ?? [:]
-        let frequency = object["executionFrequency"] as? String
-        let retries = object["retryCount"] as? Int
-        let passed = scheduled
-            ? (frequency == "P1D" || frequency == "PT1440M" || frequency == "PT24H") && retries == 2
-            : (frequency == nil || frequency == "PT0S" || frequency == "P0D") && (retries ?? 0) == 0
-        try require(name, passed, "executionFrequency \(frequency ?? "none"), retryCount \(retries.map(String.init) ?? "none")")
+        try require(name, passed, answers.count == 1 ? answers[0] : "read \(answers.count) times over \(answers.count == 4 ? 30 : answers.count == 3 ? 15 : 5) s: "
+                        + answers.joined(separator: " → "))
     }
 
     private func describe(_ plan: Plan) -> String {
@@ -1048,6 +1109,7 @@ struct LiveLifecycleTests {
                           attempt: (String, () async throws -> Data) async throws -> Data) async throws {
         var problems: [String] = []
         var filterProblems: [String] = []
+        var filterAnswers: [String] = []
         // the run's filter, as the Plan matched it
         let filterID = plan.actions.first { $0.collection == .assignmentFilters }?.existingObjectID?.lowercased()
         for action in plan.actions {
@@ -1096,11 +1158,11 @@ struct LiveLifecycleTests {
             // method match route template"); their assignments come expanded.
             let assignments: [Any]
             do {
-                assignments = try await tenant.api.listRaw("\(path)/assignments", version: action.collection.version)
+                assignments = try await tenant.api.listRaw("\(path)/assignments", version: action.collection.assignmentVersion)
                     .compactMap { try? JSONSerialization.jsonObject(with: $0) }
             } catch where status(of: error) == 400 {
                 let expanded = try await attempt("read back the assignments of \(action.collection.displayName)") {
-                    try await tenant.api.getRaw("\(path)?$expand=assignments", version: action.collection.version)
+                    try await tenant.api.getRaw("\(path)?$expand=assignments", version: action.collection.assignmentVersion)
                 }
                 assignments = ((try? JSONSerialization.jsonObject(with: expanded)) as? [String: Any])?["assignments"] as? [Any] ?? []
             } catch {
@@ -1120,6 +1182,27 @@ struct LiveLifecycleTests {
                 return id.isEmpty || type == "none" ? "none" : "\(type) \(id)"
             }
             if Self.filteredCollections.contains(action.collection) {
+                // What Graph returns for the same assignments on v1.0, next
+                // to beta (WATCHLIST: filters on v1.0): recorded as read,
+                // with the target's fields. Never a failure: the app doesn't
+                // read assignments on v1.0.
+                let v1Targets: [[String: Any]]
+                do {
+                    v1Targets = try await tenant.api.listRaw("\(path)/assignments", version: .v1)
+                        .compactMap { ((try? JSONSerialization.jsonObject(with: $0)) as? [String: Any])?["target"] as? [String: Any] }
+                } catch {
+                    v1Targets = []
+                    filterAnswers.append("\(action.collection.displayName): v1.0 can't be read: \(failure(error))")
+                }
+                let describe: ([[String: Any]]) -> String = { targets in
+                    targets.map { target in
+                        let id = (target["deviceAndAppManagementAssignmentFilterId"] as? String)?.lowercased()
+                        let type = target["deviceAndAppManagementAssignmentFilterType"] as? String
+                        let shownID = id.map { $0 == filterID ? "the run's filter" : ($0.isEmpty ? "empty" : "another ID") } ?? "absent"
+                        return "fields \(target.keys.sorted().joined(separator: ", ")); filter ID \(shownID); filter type \(type ?? "absent")"
+                    }.joined(separator: " | ")
+                }
+                filterAnswers.append("\(action.collection.displayName): v1.0 [\(describe(v1Targets))]; beta [\(describe(targets))]")
                 let expected = filterID.map { "include \($0)" } ?? "the run's filter (not found in the Plan)"
                 if filters != [expected] {
                     filterProblems.append("\(action.collection.displayName): \(filters.joined(separator: ", ")) instead of the run's filter in include mode")
@@ -1130,7 +1213,8 @@ struct LiveLifecycleTests {
         }
         try require("read back: names, identity and profile tags, content and assignments match", problems.isEmpty,
                     problems.joined(separator: "; "))
-        try require("read back: the compliance policy and the custom configuration carry the run's filter in include mode (v1.0)",
+        try require("read back: the filter as Graph returns it on v1.0 and on beta (recorded)", true, filterAnswers.joined(separator: "; "))
+        try require("read back: the compliance policy and the custom configuration carry the run's filter in include mode (beta)",
                     filterProblems.isEmpty, filterProblems.joined(separator: "; "))
     }
 }
