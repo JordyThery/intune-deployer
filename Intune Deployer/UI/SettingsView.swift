@@ -114,7 +114,9 @@ private struct TenantExportSection: View {
     var body: some View {
         Section {
             Button("Export Tenant Profile…") {
-                exportDocument = (try? saved?.exportText(sourceIdentities: sources.currentIdentities))
+                exportDocument = saved.flatMap {
+                    try? $0.exportText(sourceIdentities: sources.exportedIdentities(for: $0), sourceUse: sources.sourceUse(of: $0))
+                }
                     .map { TextExportDocument(text: $0) }
             }
             .disabled(saved == nil)

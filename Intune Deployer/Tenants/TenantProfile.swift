@@ -57,6 +57,28 @@ nonisolated struct TenantProfile: Identifiable, Codable, Sendable, Hashable {
         (importedSources?.awaited ?? []).filter { !presentKeys.contains($0) }
     }
 
+    /// The profile with choices made under an item's earlier ID moved to the
+    /// ID it has now. An item chosen under its own ID already keeps its own
+    /// assignment.
+    /// - Parameter moved: earlier item ID → current one (`SourceStore.movedItemIDs`).
+    func movingChoices(_ moved: [String: String]) -> TenantProfile {
+        var profile = self
+        for earlier in selectedItemIDs.union(assignments.keys).sorted() {
+            guard let id = moved[earlier], id != earlier else { continue }
+            let intent = profile.assignments.removeValue(forKey: earlier)
+            let wasChosen = profile.selectedItemIDs.remove(earlier) != nil
+            guard !profile.selectedItemIDs.contains(id) else { continue }
+            if wasChosen {
+                // the choice comes with its assignment, or with the type's default
+                profile.selectedItemIDs.insert(id)
+                profile.assignments[id] = intent
+            } else if profile.assignments[id] == nil {
+                profile.assignments[id] = intent
+            }
+        }
+        return profile
+    }
+
     /// The profile once its import is (partly) settled: a source that has
     /// arrived is no longer awaited, and an import without a list of sources
     /// is settled when every chosen item is found. From then on a chosen

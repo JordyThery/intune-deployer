@@ -241,6 +241,120 @@ struct ImportedSourceTests {
     }
 
     @MainActor
+    @Test("The awaited source arrives under an identity it had on this Mac before: the choices move, and nothing is an orphan")
+    func arrivesUnderEarlierIdentity() async throws {
+        let (macA, rootA) = try await scannedStore(["scripts/hello.sh": Fixtures.plainScript])
+        defer { try? FileManager.default.removeItem(at: rootA) }
+        let itemA = try #require(allItems(macA).first)
+        var profile = TenantProfile(displayName: "Lab", clientID: "c", tenantID: tenantA)
+        profile.selectedItemIDs = [itemA.id]
+        profile.assignments[itemA.id] = AssignmentIntent(targets: [AssignmentTarget(scope: .allUsers)])
+        let exported = Data(try profile.exportText(sourceIdentities: macA.exportedIdentities(for: profile),
+                                                   sourceUse: macA.sourceUse(of: profile)).utf8)
+
+        // Mac B had this folder once, under its own identity, and has another one now.
+        let (macB, rootB) = try await scannedStore(["scripts/other.sh": Fixtures.plainScript], folder: tempFolder("mac-b"))
+        defer { try? FileManager.default.removeItem(at: rootB) }
+        macB.addLocalFolder(at: rootA)
+        try await waitForItems(macB, count: 2)
+        let earlier = try #require(macB.sources.last)
+        macB.removeSource(id: earlier.id)
+
+        let tenants = TenantStore(storageURL: tempFolder("tenants").appending(path: "tenants.json"), defaults: TestSettings.makeDefaults("arrives").defaults)
+        let imported = try macB.adopt(try TenantProfile.importedProfile(from: exported, existingIDs: []),
+                                      identities: TenantProfile.exportedIdentities(in: exported),
+                                      use: TenantProfile.exportedSourceUse(in: exported))
+        #expect(imported.importedSources?.awaited == [earlier.identityKey])
+        try tenants.connections.save(imported)
+        macB.addLocalFolder(at: rootA)
+        try await waitForItems(macB, count: 2)
+        let itemB = try #require(allItems(macB).first { $0.relativePath == itemA.relativePath })
+        #expect(itemB.sourceID == earlier.id)
+        #expect(itemB.id != itemA.id, "the case this test is about")
+
+        let items = allItems(macB)
+        let settled = tenants.settlingImport(of: imported, sourceKeys: Set(macB.sources.map(\.identityKey)),
+                                             itemIDs: Set(items.map(\.id)), moved: macB.movedItemIDs(items), sourcesComplete: true)
+        #expect(settled.importedSources == nil)
+        #expect(settled.selectedItemIDs == [itemB.id])
+        #expect(settled.assignments == [itemB.id: profile.assignments[itemA.id]!])
+        #expect(tenants.profile(id: imported.id)?.selectedItemIDs == [itemB.id], "saved")
+
+        // the object Mac A deployed is updated, not offered for deletion
+        let tag = ItemIdentity.tag(forShortID: itemA.id, profileID: imported.id)
+        let object = #"{"id":"obj-1","displayName":"hello","description":"\#(tag)"}"#
+        let server = MockServer { request in
+            if request.path.hasSuffix("/deviceShellScripts") { return .json(200, "{\"value\":[\(object)]}") }
+            if request.path.hasSuffix("/deviceShellScripts/obj-1") { return .json(200, object) }
+            return .json(200, #"{"value":[]}"#)
+        }
+        let session = session(server)
+        await session.plan(profile: settled, items: items, sourceStore: macB)
+        #expect(session.planError == nil, "\(session.planError ?? "")")
+        let plan = try #require(session.currentPlan)
+        #expect(plan.orphans.isEmpty)
+        #expect(plan.actions.map(\.existingObjectID) == ["obj-1"])
+        #expect(plan.actions.first?.assignments?.map(\.target) == [.allUsers])
+    }
+
+    @Test("Moved choices: an item already chosen under its own ID keeps its own assignment, an unchosen one isn't chosen")
+    func movingChoices() {
+        let users = AssignmentIntent(targets: [AssignmentTarget(scope: .allUsers)])
+        let devices = AssignmentIntent(targets: [AssignmentTarget(scope: .allDevices)])
+        var profile = TenantProfile(displayName: "Lab")
+        profile.selectedItemIDs = ["old1", "new1", "old2", "kept"]
+        profile.assignments = ["old1": users, "old2": devices, "old3": users, "kept": devices, "new2": users]
+        let moved = profile.movingChoices(["old1": "new1", "old2": "new2", "old3": "new3"])
+        #expect(moved.selectedItemIDs == ["new1", "new2", "kept"])
+        // new1 follows its type default as before; new2 wasn't chosen here, so the choice brings its own
+        #expect(moved.assignments == ["new2": devices, "new3": users, "kept": devices])
+        #expect(profile.movingChoices([:]) == profile)
+    }
+
+    @MainActor
+    @Test("Only sources the profile uses are awaited; a profile exported again before its source arrived still names it")
+    func onlyUsedSourcesAwaited() async throws {
+        let (macA, rootA) = try await scannedStore(["scripts/hello.sh": Fixtures.plainScript])
+        defer { try? FileManager.default.removeItem(at: rootA) }
+        let unused = try Fixtures.makeTree(files: ["scripts/unused.sh": Fixtures.plainScript])
+        defer { try? FileManager.default.removeItem(at: unused) }
+        let item = try #require(allItems(macA).first)
+        macA.addLocalFolder(at: unused)
+        try await waitForItems(macA, count: 2)
+        var profile = TenantProfile(displayName: "Lab", clientID: "c", tenantID: tenantA)
+        profile.selectedItemIDs = [item.id]
+        let usedKey = try #require(macA.sources.first?.identityKey)
+        #expect(macA.sourceUse(of: profile) == SourceUse(used: [usedKey], complete: true))
+        func export(_ profile: TenantProfile, _ store: SourceStore) throws -> Data {
+            Data(try profile.exportText(sourceIdentities: store.exportedIdentities(for: profile), sourceUse: store.sourceUse(of: profile)).utf8)
+        }
+        func adopt(_ data: Data, _ store: SourceStore) throws -> TenantProfile {
+            try store.adopt(try TenantProfile.importedProfile(from: data, existingIDs: []),
+                            identities: TenantProfile.exportedIdentities(in: data), use: TenantProfile.exportedSourceUse(in: data))
+        }
+        let exported = try export(profile, macA)
+        #expect(TenantProfile.exportedIdentities(in: exported).count == 2, "every identity is exported")
+
+        // Mac B has neither: only the used source is awaited
+        let (macB, rootB) = try await scannedStore(["scripts/other.sh": Fixtures.plainScript], folder: tempFolder("mac-b"))
+        defer { try? FileManager.default.removeItem(at: rootB) }
+        let onB = try adopt(exported, macB)
+        #expect(onB.importedSources == TenantProfile.ImportedSources(awaited: [usedKey], unknown: false))
+
+        // exported from B while still waiting: Mac C waits for it too
+        let (macC, rootC) = try await scannedStore(["scripts/third.sh": Fixtures.plainScript], folder: tempFolder("mac-c"))
+        defer { try? FileManager.default.removeItem(at: rootC) }
+        #expect(macB.sourceUse(of: onB).used == nil)
+        #expect(try adopt(try export(onB, macB), macC).importedSources?.awaited.contains(usedKey) == true)
+
+        // a profile whose sources weren't known stays that way
+        var unknown = profile
+        unknown.importedSources = TenantProfile.ImportedSources(awaited: [], unknown: true)
+        unknown.selectedItemIDs = ["0a0b0c01"]
+        #expect(try adopt(try export(unknown, macB), macC).importedSources?.unknown == true)
+    }
+
+    @MainActor
     @Test("Every source of the export is here: nothing is awaited")
     func nothingAwaited() async throws {
         let (macA, root) = try await scannedStore(["scripts/hello.sh": Fixtures.plainScript])

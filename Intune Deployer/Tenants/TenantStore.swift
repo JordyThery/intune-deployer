@@ -124,13 +124,20 @@ final class TenantStore {
     /// a list of sources is settled once every chosen item is found. Saved
     /// when it changes, so an item that goes missing later counts as having
     /// left the baseline.
-    /// - Parameter sourcesComplete: every source is scanned and the saved
-    ///   lists could be read.
+    /// Choices made under an earlier identity of a source are moved first:
+    /// a source that arrives after the import may take on an identity it
+    /// had on this Mac before, and its items then have other IDs than the
+    /// profile's. Left as they are, all its objects would be orphans.
+    /// - Parameters:
+    ///   - moved: earlier item ID → current one (`SourceStore.movedItemIDs`).
+    ///   - sourcesComplete: every source is scanned and the saved lists
+    ///     could be read.
     func settlingImport(of profile: TenantProfile, sourceKeys: Set<String>, itemIDs: Set<String>,
-                        sourcesComplete: Bool) -> TenantProfile {
-        let settled = profile.settlingImportedSources(
+                        moved: [String: String] = [:], sourcesComplete: Bool) -> TenantProfile {
+        let current = profile.movingChoices(moved)
+        let settled = current.settlingImportedSources(
             presentKeys: sourceKeys,
-            allFound: sourcesComplete && profile.selectedItemIDs.isSubset(of: itemIDs))
+            allFound: sourcesComplete && current.selectedItemIDs.isSubset(of: itemIDs))
         if settled != profile { update(settled) }
         return settled
     }
@@ -235,11 +242,11 @@ final class TenantStore {
     /// "Import Tenant Profile…" in the + menu. `adopt` gets the profile and
     /// the identities of the sources it was exported with
     /// (`SourceStore.adopt`), so its items keep their IDs on this Mac.
-    func makeImport(adopt: @escaping @MainActor (TenantProfile, [SourceIdentity]) throws -> TenantProfile = { profile, _ in profile })
+    func makeImport(adopt: @escaping @MainActor (TenantProfile, [SourceIdentity], SourceUse?) throws -> TenantProfile = { profile, _, _ in profile })
         -> ConnectionImport<TenantProfile> {
         ConnectionImport(title: "Import Tenant Profile…", contentTypes: [.json]) { data in
             let profile = try TenantProfile.importedProfile(from: data, existingIDs: Set(self.profiles.map(\.id)))
-            return try adopt(profile, TenantProfile.exportedIdentities(in: data))
+            return try adopt(profile, TenantProfile.exportedIdentities(in: data), TenantProfile.exportedSourceUse(in: data))
         }
     }
 
@@ -364,7 +371,7 @@ extension TenantProfile {
     /// (`sourceIdentities`), so its items keep their IDs on another Mac. The
     /// MSAL account identifier is machine/account-specific and is left out,
     /// as is the tenant ID a sign-in named.
-    func exportText(sourceIdentities: [SourceIdentity] = []) throws -> String {
+    func exportText(sourceIdentities: [SourceIdentity] = [], sourceUse: SourceUse? = nil) throws -> String {
         var exported = self
         exported.accountIdentifier = nil
         exported.signedInTenant = nil
@@ -375,12 +382,22 @@ extension TenantProfile {
         if !sourceIdentities.isEmpty {
             object[Self.sourceIdentitiesKey] = try JSONSerialization.jsonObject(with: encoder.encode(sourceIdentities))
         }
+        if let sourceUse {
+            object[Self.sourceUseKey] = try JSONSerialization.jsonObject(with: encoder.encode(sourceUse))
+        }
         let data = try JSONSerialization.data(withJSONObject: object, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
         return String(decoding: data, as: UTF8.self)
     }
 
-    /// The export's extra key; tenants.json never has it.
+    /// The export's extra keys; tenants.json never has them.
     static let sourceIdentitiesKey = "sourceIdentities"
+    static let sourceUseKey = "sourceUse"
+
+    /// What an export file says about its sources; nil in one made before 1.7.2.
+    static func exportedSourceUse(in data: Data) -> SourceUse? {
+        nonisolated struct Extras: Decodable { let sourceUse: SourceUse? }
+        return (try? JSONDecoder().decode(Extras.self, from: data))?.sourceUse
+    }
 
     /// The source identities an export file carries; none in older exports.
     static func exportedIdentities(in data: Data) -> [SourceIdentity] {

@@ -508,7 +508,7 @@ extension TenantSession {
     // MARK: - Apply
 
     /// Executes the plan: groups/filters first, then objects in order, then
-    /// orphan deletions (opt-in) and assignments. Continues on per-item
+    /// assignments, then orphan deletions (opt-in), filters last. Continues on per-item
     /// failure and reports every step.
     ///
     /// Refused, with nothing sent: while another Plan or Apply runs (returns

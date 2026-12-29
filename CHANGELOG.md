@@ -5,7 +5,7 @@
 ### Fixed
 - Intune’s own tokens, such as `{{serialnumber}}` or `{{userprincipalname}}`, no longer block the Plan in configuration profiles and Settings Catalog items. They are sent as they are, for Intune to fill in on the device, unless the tenant profile has a variable of that name.
 - Objects are no longer wrongly offered for deletion when their items can’t be found on this Mac: because no baseline source has been added yet, a source of an imported tenant profile is still missing, or the app’s saved data can’t be read. The Plan doesn’t run in these cases, or leaves the objects out, and says why.
-- Importing a tenant profile waits until its sources on this Mac are scanned, so its chosen items and assignments always carry over.
+- Chosen items and assignments always carry over when a tenant profile is imported, also when its source is added to this Mac later. While a matching source isn’t scanned yet, the import is refused and the app asks you to refresh the sources first.
 - Assignment filters on compliance policies and custom configuration profiles are now read back from Intune. Plan no longer lists these assignments as still to send, and notices when a filter is missing.
 - Apply deletes the orphaned objects you ticked after it has sent the assignments, and filters last, so a filter that is no longer used can be deleted in the same Apply.
 - Removing `frequency=` or `retries=` from a script’s `# intune:` line resets the script to run once without retries, instead of keeping the earlier schedule.
