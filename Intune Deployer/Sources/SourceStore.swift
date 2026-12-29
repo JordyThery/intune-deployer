@@ -141,11 +141,13 @@ final class SourceStore {
     }
 
     /// The identities a profile is exported with: the current sources' and
-    /// those of the sources it still waits for here, so the next Mac waits
-    /// for them too.
+    /// every one of the sources its choices may still be made under: those
+    /// it waits for, also when such a source has just arrived and no Plan
+    /// has moved the choices yet.
     func exportedIdentities(for profile: TenantProfile) -> [SourceIdentity] {
-        let awaited = Set(profile.awaitedSources(presentKeys: Set(sources.map(\.identityKey))))
-        return currentIdentities + identities.filter { awaited.contains($0.key) }
+        let current = currentIdentities
+        let unsettled = Set(profile.importedSources?.unsettledKeys ?? [])
+        return current + identities.filter { unsettled.contains($0.key) && !current.contains($0) }
     }
 
     /// What a profile's export says about its sources.
@@ -163,12 +165,17 @@ final class SourceStore {
                          complete: profile.importedSources?.unknown != true)
     }
 
-    /// The keys of the sources that are scanned: an imported profile waits
+    /// The keys of which every source is scanned: an imported profile waits
     /// for a source until its items are known, not only until it's added.
     var scannedSourceKeys: Set<String> {
-        Set(sources.filter { scanResults[$0.id] != nil && scanErrors[$0.id] == nil && !scanningSourceIDs.contains($0.id) }
-            .map(\.identityKey))
+        func isScanned(_ source: BaselineSource) -> Bool {
+            scanResults[source.id] != nil && scanErrors[source.id] == nil && !scanningSourceIDs.contains(source.id)
+        }
+        return Set(sources.map(\.identityKey)).subtracting(sources.filter { !isScanned($0) }.map(\.identityKey))
     }
+
+    /// The items of every source, as scanned now.
+    var allItems: [InferredItem] { items(for: Set(sources.map(\.id))) }
 
     /// The IDs the items of a source an imported profile waited for had
     /// under that source's earlier identities, with the ID each has now:
@@ -176,8 +183,8 @@ final class SourceStore {
     /// the source (`TenantStore.settlingImport`). Empty for every other
     /// profile, whose choices are never moved to a folder of the same name.
     func movedItemIDs(_ items: [InferredItem], for profile: TenantProfile) -> [String: String] {
-        let awaited = Set(profile.importedSources?.awaited ?? []).intersection(scannedSourceKeys)
-        let arrived = Set(sources.filter { awaited.contains($0.identityKey) }.map(\.id))
+        let unsettled = Set(profile.importedSources?.unsettledKeys ?? []).intersection(scannedSourceKeys)
+        let arrived = Set(sources.filter { unsettled.contains($0.identityKey) }.map(\.id))
         var moved: [String: String] = [:]
         for item in items where arrived.contains(item.sourceID) {
             for earlier in earlierIDs(of: item) where moved[earlier] == nil { moved[earlier] = item.id }
@@ -232,8 +239,14 @@ final class SourceStore {
         let awaited = Set(use?.used ?? imported.map(\.key)).subtracting(present).sorted()
         let known = Set(sources.flatMap { scanResults[$0.id]?.items ?? [] }.map(\.id))
         let unknown = (imported.isEmpty || use?.complete == false) && !profile.selectedItemIDs.isSubset(of: known)
-        profile.importedSources = awaited.isEmpty && !unknown ? nil
-            : TenantProfile.ImportedSources(awaited: awaited, unknown: unknown)
+        // A source here under another identity that lacks a chosen file for
+        // now (an older GitHub copy): the choice moves when the file is there.
+        let renamed = profile.selectedItemIDs.isSubset(of: known) ? [] : Set(sources.filter { source in
+            imported.contains { $0.key == source.identityKey && $0.sourceID != source.id }
+        }.map(\.identityKey)).sorted()
+        let importedSources = TenantProfile.ImportedSources(awaited: awaited, unknown: unknown,
+                                                            renamed: renamed.isEmpty ? nil : renamed)
+        profile.importedSources = importedSources.isSettled ? nil : importedSources
         return profile
     }
 

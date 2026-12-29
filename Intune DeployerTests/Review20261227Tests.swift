@@ -272,6 +272,10 @@ struct ImportedSourceTests {
         #expect(tenants.settlingImport(of: imported, sourceKeys: macB.scannedSourceKeys, itemIDs: [],
                                        moved: macB.movedItemIDs([], for: imported), sourcesComplete: false) == imported)
         try await waitForItems(macB, count: 2)
+        // exported again before a Plan moved the choices: the identity they were made under goes along
+        let again = macB.exportedIdentities(for: imported)
+        #expect(again.contains { $0.sourceID == itemA.sourceID })
+        #expect(Set(again).count == again.count)
         let itemB = try #require(allItems(macB).first { $0.relativePath == itemA.relativePath })
         #expect(itemB.sourceID == earlier.id)
         #expect(itemB.id != itemA.id, "the case this test is about")
@@ -303,6 +307,44 @@ struct ImportedSourceTests {
         #expect(plan.orphans.isEmpty)
         #expect(plan.actions.map(\.existingObjectID) == ["obj-1"])
         #expect(plan.actions.first?.assignments?.map(\.target) == [.allUsers])
+    }
+
+    @MainActor
+    @Test("A source here under another identity lacks a chosen file at import: its choice moves once the file is there")
+    func fileArrivesAfterImport() async throws {
+        let (macA, rootA) = try await scannedStore(["scripts/hello.sh": Fixtures.plainScript, "scripts/late.sh": Fixtures.plainScript])
+        defer { try? FileManager.default.removeItem(at: rootA) }
+        var profile = TenantProfile(displayName: "Lab", clientID: "c", tenantID: tenantA)
+        profile.selectedItemIDs = Set(allItems(macA).map(\.id))
+        let exported = Data(try profile.exportText(sourceIdentities: macA.exportedIdentities(for: profile),
+                                                   sourceUse: macA.sourceUse(of: profile)).utf8)
+        let lateFile = rootA.appending(path: "scripts/late.sh")
+        try FileManager.default.removeItem(at: lateFile)
+
+        let (macB, rootB) = try await scannedStore(["scripts/other.sh": Fixtures.plainScript], folder: tempFolder("mac-b"))
+        defer { try? FileManager.default.removeItem(at: rootB) }
+        macB.addLocalFolder(at: rootA)
+        try await waitForItems(macB, count: 2)
+        let imported = try macB.adopt(try TenantProfile.importedProfile(from: exported, existingIDs: []),
+                                      identities: TenantProfile.exportedIdentities(in: exported),
+                                      use: TenantProfile.exportedSourceUse(in: exported))
+        let source = try #require(macB.sources.last)
+        #expect(imported.importedSources == TenantProfile.ImportedSources(awaited: [], unknown: false, renamed: [source.identityKey]))
+        let tenants = TenantStore(storageURL: tempFolder("tenants").appending(path: "tenants.json"), defaults: TestSettings.makeDefaults("late").defaults)
+        try tenants.connections.save(imported)
+        func settle(_ profile: TenantProfile) -> TenantProfile {
+            let items = macB.allItems
+            return tenants.settlingImport(of: profile, sourceKeys: macB.scannedSourceKeys, itemIDs: Set(items.map(\.id)),
+                                          moved: macB.movedItemIDs(items, for: profile), sourcesComplete: true)
+        }
+        #expect(settle(imported) == imported, "the file isn't there yet")
+
+        try Data(Fixtures.plainScript.utf8).write(to: lateFile)
+        await macB.scan(sourceID: source.id)
+        let settled = settle(imported)
+        #expect(settled.selectedItemIDs == Set(macB.allItems.filter { $0.sourceID == source.id }.map(\.id)))
+        #expect(settled.selectedItemIDs.count == 2)
+        #expect(settled.importedSources == nil)
     }
 
     @Test("Moved choices: an item already chosen under its own ID keeps its own assignment, an unchosen one isn't chosen")

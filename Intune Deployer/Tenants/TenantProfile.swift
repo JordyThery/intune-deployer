@@ -50,6 +50,16 @@ nonisolated struct TenantProfile: Identifiable, Codable, Sendable, Hashable {
         /// baseline or their source isn't here, so their objects aren't
         /// offered for deletion.
         var unknown: Bool
+        /// The keys of sources that were on this Mac under another identity
+        /// while some chosen items weren't found: a choice for one of their
+        /// files that appears later still has to move to its current ID.
+        /// Until every chosen item is found.
+        var renamed: [String]? = nil
+
+        /// The sources whose items may have choices under an earlier identity.
+        var unsettledKeys: [String] { awaited + (renamed ?? []) }
+
+        var isSettled: Bool { awaited.isEmpty && !unknown && (renamed ?? []).isEmpty }
     }
 
     /// The awaited sources that still aren't on this Mac.
@@ -88,9 +98,12 @@ nonisolated struct TenantProfile: Identifiable, Codable, Sendable, Hashable {
     func settlingImportedSources(presentKeys: Set<String>, allFound: Bool) -> TenantProfile {
         guard var imported = importedSources else { return self }
         imported.awaited = awaitedSources(presentKeys: presentKeys)
-        if allFound { imported.unknown = false }
+        if allFound {
+            imported.unknown = false
+            imported.renamed = nil
+        }
         var settled = self
-        settled.importedSources = imported.awaited.isEmpty && !imported.unknown ? nil : imported
+        settled.importedSources = imported.isSettled ? nil : imported
         return settled
     }
 

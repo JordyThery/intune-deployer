@@ -51,7 +51,10 @@ struct PlanView: View {
                 // An imported profile: a source that has arrived is no
                 // longer awaited (saved, so a file that leaves it later is
                 // an orphan again).
-                let profile = settledProfile
+                // The items are read now: a scan may have ended since the
+                // sheet was made.
+                let items = sourceStore.allItems
+                let profile = settledProfile(items)
                 await session.plan(profile: profile, items: items, sourceStore: sourceStore,
                                    isOnlyProfileForTenant: tenantStore.isOnlyProfile(forTenantOf: profile),
                                    unclaimedOlderObjectsNote: tenantStore.unclaimedOlderObjectsNote(for: profile))
@@ -61,7 +64,7 @@ struct PlanView: View {
 
     /// The profile for the Plan, with its import settled as far as the
     /// sources on this Mac allow (`TenantStore.settlingImport`).
-    private var settledProfile: TenantProfile {
+    private func settledProfile(_ items: [InferredItem]) -> TenantProfile {
         tenantStore.settlingImport(of: profile, sourceKeys: sourceStore.scannedSourceKeys,
                                    itemIDs: Set(items.map(\.id)), moved: sourceStore.movedItemIDs(items, for: profile),
                                    sourcesComplete: sourceStore.unscannedSourceNames.isEmpty && sourceStore.problems.isEmpty)
