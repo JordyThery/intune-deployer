@@ -61,14 +61,31 @@ nonisolated enum ApplyConfirmation {
             "\(plan.createCount) create\(plan.createCount == 1 ? "" : "s")",
             "\(plan.updateCount) update\(plan.updateCount == 1 ? "" : "s")",
         ]
-        let assignmentCount = plan.actions.count(where: \.sendsAssignments)
-        if assignmentCount > 0 {
-            parts.append("\(assignmentCount) assignment\(assignmentCount == 1 ? "" : "s")")
+        if let assignments = assignmentPart(plan) {
+            parts.append(assignments)
         }
         if deletions > 0 {
             parts.append("\(deletions) deletion\(deletions == 1 ? "" : "s")")
         }
         return parts.joined(separator: ", ")
+    }
+
+    /// The Plan's count line: "1 create · 0 update · 4 unchanged ·
+    /// 2 assignments · 1 orphaned". The assignments are the confirmation's.
+    static func countLine(_ plan: Plan) -> String {
+        var parts = ["\(plan.createCount) create", "\(plan.updateCount) update", "\(plan.unchangedCount) unchanged"]
+        if let assignments = assignmentPart(plan) {
+            parts.append(assignments)
+        }
+        parts.append("\(plan.orphans.count) orphaned")
+        return parts.joined(separator: " · ")
+    }
+
+    /// "1 assignment", "3 assignments": the items whose assignments Apply
+    /// sends; nil when there are none.
+    private static func assignmentPart(_ plan: Plan) -> String? {
+        let count = plan.actions.count(where: \.sendsAssignments)
+        return count == 0 ? nil : "\(count) assignment\(count == 1 ? "" : "s")"
     }
 }
 

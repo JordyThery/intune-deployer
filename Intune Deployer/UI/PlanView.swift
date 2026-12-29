@@ -51,7 +51,10 @@ struct PlanView: View {
                 // An imported profile: a source that has arrived is no
                 // longer awaited (saved, so a file that leaves it later is
                 // an orphan again).
-                let profile = settledProfile
+                // The items are read now: a scan may have ended since the
+                // sheet was made.
+                let items = sourceStore.allItems
+                let profile = settledProfile(items)
                 await session.plan(profile: profile, items: items, sourceStore: sourceStore,
                                    isOnlyProfileForTenant: tenantStore.isOnlyProfile(forTenantOf: profile),
                                    unclaimedOlderObjectsNote: tenantStore.unclaimedOlderObjectsNote(for: profile))
@@ -61,9 +64,9 @@ struct PlanView: View {
 
     /// The profile for the Plan, with its import settled as far as the
     /// sources on this Mac allow (`TenantStore.settlingImport`).
-    private var settledProfile: TenantProfile {
-        tenantStore.settlingImport(of: profile, sourceKeys: Set(sourceStore.sources.map(\.identityKey)),
-                                   itemIDs: Set(items.map(\.id)),
+    private func settledProfile(_ items: [InferredItem]) -> TenantProfile {
+        tenantStore.settlingImport(of: profile, sourceKeys: sourceStore.scannedSourceKeys,
+                                   itemIDs: Set(items.map(\.id)), moved: sourceStore.movedItemIDs(items, for: profile),
                                    sourcesComplete: sourceStore.unscannedSourceNames.isEmpty && sourceStore.problems.isEmpty)
     }
 
@@ -193,7 +196,7 @@ struct PlanView: View {
     private var footer: some View {
         HStack {
             if let plan = session.currentPlan, session.applyResults == nil {
-                Text("\(plan.createCount) create · \(plan.updateCount) update · \(plan.unchangedCount) unchanged · \(plan.orphans.count) orphaned")
+                Text(ApplyConfirmation.countLine(plan))
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }
@@ -350,6 +353,20 @@ private struct PlanActionRow: View {
                 Text(action.collection.displayName)
                     .font(.caption)
                     .foregroundStyle(.secondary)
+            }
+            if let note = action.assignmentNote {
+                // in line with the symbol and the name above
+                HStack {
+                    Image(systemName: note == .differs ? "arrow.triangle.2.circlepath" : "questionmark.circle")
+                        .foregroundStyle(.secondary)
+                        .frame(width: 20)
+                        .accessibilityHidden(true)
+                    Text(note.text)
+                }
+                .accessibilityElement(children: .combine)
+                .font(.callout)
+                .help(note.help)
+                .accessibilityHint(note.help)
             }
             ForEach(action.warnings, id: \.self) { warning in
                 Label {

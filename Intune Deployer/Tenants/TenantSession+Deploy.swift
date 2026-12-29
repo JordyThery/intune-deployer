@@ -289,14 +289,18 @@ extension TenantSession {
                 var entries: [Any]?
                 if collection != .customAttributes,
                    let list = try await Self.unlessUnreadable({ try await client.listRaw("\(path)/assignments", version: collection.assignmentVersion) }) {
-                    entries = list.compactMap { try? JSONSerialization.jsonObject(with: $0) }
+                    entries = list.map { (try? JSONSerialization.jsonObject(with: $0)) ?? NSNull() }
                 } else if let body = try await Self.unlessUnreadable({ try await client.getRaw("\(path)?$expand=assignments", version: collection.assignmentVersion) }),
                           let dict = try? JSONSerialization.jsonObject(with: body) as? [String: Any],
                           let expanded = dict["assignments"] as? [Any] {
                     entries = expanded
                 }
+                // an entry that can't be read means the set isn't known
                 if let entries {
-                    result[object.id.lowercased()] = Set(entries.compactMap { AssignmentEntry(graph: $0) })
+                    let read = entries.compactMap { AssignmentEntry(graph: $0) }
+                    if read.count == entries.count {
+                        result[object.id.lowercased()] = Set(read)
+                    }
                 }
             }
         }
@@ -504,7 +508,7 @@ extension TenantSession {
     // MARK: - Apply
 
     /// Executes the plan: groups/filters first, then objects in order, then
-    /// orphan deletions (opt-in) and assignments. Continues on per-item
+    /// assignments, then orphan deletions (opt-in), filters last. Continues on per-item
     /// failure and reports every step.
     ///
     /// Refused, with nothing sent: while another Plan or Apply runs (returns

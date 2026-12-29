@@ -46,6 +46,9 @@ nonisolated struct PlanItemAction: Sendable, Identifiable {
     /// (read at plan time), so Apply sends none. False when they couldn't
     /// be read: Apply then sends them.
     var assignmentsUpToDate = false
+    /// False when the tenant object's assignments couldn't be read at plan
+    /// time, so whether they differ isn't known.
+    var assignmentsRead = true
     /// An app's package as Plan read it; Apply refuses to upload another.
     var package: PlanInput.PackageFile?
     /// The payload as the as-built report shows it: built again with "••••"
@@ -74,6 +77,33 @@ nonisolated struct PlanItemAction: Sendable, Identifiable {
     /// Whether Apply sends this action's assignments.
     var sendsAssignments: Bool {
         assignments != nil && (kind == .create || !assignmentsUpToDate)
+    }
+
+    /// Why Apply sends the assignments of an object it otherwise leaves as
+    /// it is; nil for every other action.
+    var assignmentNote: AssignmentNote? {
+        guard kind == .unchanged, sendsAssignments else { return nil }
+        return assignmentsRead ? .differs : .unread
+    }
+
+    /// The line on an unchanged item's row in the Plan.
+    enum AssignmentNote: Sendable, Equatable {
+        case differs
+        case unread
+
+        var text: String {
+            switch self {
+            case .differs: "Assignment differs"
+            case .unread: "Assignments couldn’t be read and will be sent again"
+            }
+        }
+
+        var help: String {
+            switch self {
+            case .differs: "Apply sends its assignments again, so Intune matches this profile."
+            case .unread: "They may match this profile’s already. Apply sends them again."
+            }
+        }
     }
 }
 

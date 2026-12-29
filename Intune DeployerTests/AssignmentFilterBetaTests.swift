@@ -138,6 +138,87 @@ struct AssignmentFilterBetaTests {
         #expect(!ApplyConfirmation.hasWork(same, deletions: 0), "Everything is already up to date")
     }
 
+    @Test("The row of an unchanged item says that its assignment differs, and that Apply sends it again", arguments: 0..<2)
+    func differsNote(index: Int) throws {
+        let (differs, _) = try plan(index, assignments: [remote()])
+        let action = try #require(differs.actions.first)
+        #expect(action.assignmentsRead)
+        let note = try #require(action.assignmentNote)
+        #expect(note == .differs)
+        #expect(note.text == "Assignment differs")
+        #expect(note.help.contains("Apply sends its assignments again"))
+        #expect(ApplyConfirmation.countLine(differs) == "0 create · 0 update · 1 unchanged · 1 assignment · 0 orphaned")
+        // assigned to nothing in the tenant: read, and different
+        #expect(try plan(index, assignments: []).0.actions.first?.assignmentNote == .differs)
+    }
+
+    @Test("Assignments that couldn't be read aren't said to differ, and are counted as sent", arguments: 0..<2)
+    func unreadNote(index: Int) throws {
+        let (unread, _) = try plan(index, assignments: nil)
+        let action = try #require(unread.actions.first)
+        #expect(action.kind == .unchanged)
+        #expect(action.sendsAssignments)
+        #expect(!action.assignmentsRead)
+        let note = try #require(action.assignmentNote)
+        #expect(note == .unread)
+        #expect(note.text == "Assignments couldn’t be read and will be sent again")
+        #expect(note.help.contains("Apply sends them again"))
+        #expect(!note.text.contains("differ") && !note.help.contains("differ"))
+        #expect(ApplyConfirmation.countLine(unread) == "0 create · 0 update · 1 unchanged · 1 assignment · 0 orphaned")
+    }
+
+    @Test("No line on a row with nothing to send, or on an update, whose row already says that something is done", arguments: 0..<2)
+    func noNote(index: Int) throws {
+        let (same, _) = try plan(index, assignments: [remote(filter: filterID)])
+        #expect(same.actions.first?.assignmentNote == nil)
+        #expect(ApplyConfirmation.countLine(same) == "0 create · 0 update · 1 unchanged · 0 orphaned")
+        let (update, _) = try plan(index, assignments: [remote()], renamed: true)
+        #expect(update.actions.first?.sendsAssignments == true)
+        #expect(update.actions.first?.assignmentNote == nil)
+        #expect(ApplyConfirmation.countLine(update) == "0 create · 1 update · 0 unchanged · 1 assignment · 0 orphaned")
+    }
+
+    @MainActor
+    @Test("A refused read, or an assignment without a target, counts as not read", arguments: 0..<2, [false, true])
+    func planCannotRead(index: Int, answersOddly: Bool) async throws {
+        let test = Self.cases[index]
+        let root = try Fixtures.makeTree(files: [test.path: test.file])
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = SourceStore(folder: FileManager.default.temporaryDirectory
+            .appending(path: "IntuneDeployerTests-beta-\(UUID().uuidString)", directoryHint: .isDirectory))
+        store.addLocalFolder(at: root)
+        try await waitUntil { store.items(for: Set(store.sources.map(\.id))).count == 1 && store.scanningSourceIDs.isEmpty }
+        let item = try #require(store.items(for: Set(store.sources.map(\.id))).first)
+        var profile = TenantProfile(displayName: "Lab", clientID: "c", tenantID: tenantA)
+        profile.selectedItemIDs = [item.id]
+        profile.assignments[item.id] = AssignmentIntent(targets: [AssignmentTarget(scope: .allUsers)])
+        let built = try PayloadBuilder.build(item: item, fileData: Data(test.file.utf8), namingPrefix: profile.namingPrefix,
+                                             variables: [:], profileID: profile.id)
+        var body = try #require(try JSONSerialization.jsonObject(with: built.body) as? [String: Any])
+        body["id"] = "obj-1"
+        let object = String(decoding: try JSONSerialization.data(withJSONObject: body), as: UTF8.self)
+        let list = "/v1.0/\(test.collection.listPath)"
+        let server = MockServer { request in
+            let path = request.path
+            if path.contains("/obj-1"), path.hasPrefix("/beta") {
+                // what is meant is there, next to an entry the app can't read
+                return answersOddly
+                    ? .json(200, ##"{"value":[{"id":"a1","target":{"@odata.type":"#microsoft.graph.allLicensedUsersAssignmentTarget"}},{"id":"a2"}]}"##)
+                    : .json(403, #"{"error":{"code":"Forbidden","message":"No"}}"#)
+            }
+            if path == list { return .json(200, "{\"value\":[\(object)]}") }
+            if path == "\(list)/obj-1" { return .json(200, object) }
+            return .json(200, #"{"value":[]}"#)
+        }
+        let session = session(server)
+        await session.plan(profile: profile, items: [item], sourceStore: store)
+        #expect(session.planError == nil, "\(session.planError ?? "")")
+        let action = try #require(session.currentPlan?.actions.first)
+        #expect(action.kind == .unchanged, "\(action.kind)")
+        #expect(action.sendsAssignments)
+        #expect(action.assignmentNote == .unread)
+    }
+
     @Test("Beta's default intent on a configuration profile's assignment is no difference; remove is")
     func defaultIntent() throws {
         let target: [String: Any] = ["@odata.type": "#microsoft.graph.groupAssignmentTarget", "groupId": groupID,

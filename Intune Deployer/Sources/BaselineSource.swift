@@ -116,3 +116,15 @@ nonisolated struct SourceIdentity: Codable, Sendable, Hashable {
         return "“\(key)”"
     }
 }
+
+/// What a tenant profile's export says about the sources it was made with,
+/// next to their identities (from 1.7.2).
+nonisolated struct SourceUse: Codable, Sendable, Hashable {
+    /// The keys of the sources the profile has chosen or assigned items
+    /// from; nil when a chosen item wasn't found, so any of them may be.
+    /// Only these are awaited after an import.
+    let used: [String]?
+    /// False when the profile was itself imported without a list of its
+    /// sources: the exported list then isn't all of them.
+    let complete: Bool
+}

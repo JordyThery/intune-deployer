@@ -50,11 +50,43 @@ nonisolated struct TenantProfile: Identifiable, Codable, Sendable, Hashable {
         /// baseline or their source isn't here, so their objects aren't
         /// offered for deletion.
         var unknown: Bool
+        /// The keys of sources that were on this Mac under another identity
+        /// while some chosen items weren't found: a choice for one of their
+        /// files that appears later still has to move to its current ID.
+        /// Until every chosen item is found.
+        var renamed: [String]? = nil
+
+        /// The sources whose items may have choices under an earlier identity.
+        var unsettledKeys: [String] { awaited + (renamed ?? []) }
+
+        var isSettled: Bool { awaited.isEmpty && !unknown && (renamed ?? []).isEmpty }
     }
 
     /// The awaited sources that still aren't on this Mac.
     func awaitedSources(presentKeys: Set<String>) -> [String] {
         (importedSources?.awaited ?? []).filter { !presentKeys.contains($0) }
+    }
+
+    /// The profile with choices made under an item's earlier ID moved to the
+    /// ID it has now. An item chosen under its own ID already keeps its own
+    /// assignment.
+    /// - Parameter moved: earlier item ID → current one (`SourceStore.movedItemIDs`).
+    func movingChoices(_ moved: [String: String]) -> TenantProfile {
+        var profile = self
+        for earlier in selectedItemIDs.union(assignments.keys).sorted() {
+            guard let id = moved[earlier], id != earlier else { continue }
+            let intent = profile.assignments.removeValue(forKey: earlier)
+            let wasChosen = profile.selectedItemIDs.remove(earlier) != nil
+            guard !profile.selectedItemIDs.contains(id) else { continue }
+            if wasChosen {
+                // the choice comes with its assignment, or with the type's default
+                profile.selectedItemIDs.insert(id)
+                profile.assignments[id] = intent
+            } else if profile.assignments[id] == nil {
+                profile.assignments[id] = intent
+            }
+        }
+        return profile
     }
 
     /// The profile once its import is (partly) settled: a source that has
@@ -66,9 +98,12 @@ nonisolated struct TenantProfile: Identifiable, Codable, Sendable, Hashable {
     func settlingImportedSources(presentKeys: Set<String>, allFound: Bool) -> TenantProfile {
         guard var imported = importedSources else { return self }
         imported.awaited = awaitedSources(presentKeys: presentKeys)
-        if allFound { imported.unknown = false }
+        if allFound {
+            imported.unknown = false
+            imported.renamed = nil
+        }
         var settled = self
-        settled.importedSources = imported.awaited.isEmpty && !imported.unknown ? nil : imported
+        settled.importedSources = imported.isSettled ? nil : imported
         return settled
     }
 

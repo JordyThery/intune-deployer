@@ -140,6 +140,58 @@ final class SourceStore {
         sources.map { SourceIdentity(key: $0.identityKey, sourceID: $0.id) }
     }
 
+    /// The identities a profile is exported with: the current sources' and
+    /// every one of the sources its choices may still be made under: those
+    /// it waits for, also when such a source has just arrived and no Plan
+    /// has moved the choices yet.
+    func exportedIdentities(for profile: TenantProfile) -> [SourceIdentity] {
+        let current = currentIdentities
+        let unsettled = Set(profile.importedSources?.unsettledKeys ?? [])
+        return current + identities.filter { unsettled.contains($0.key) && !current.contains($0) }
+    }
+
+    /// What a profile's export says about its sources.
+    func sourceUse(of profile: TenantProfile) -> SourceUse {
+        let chosen = profile.selectedItemIDs.union(profile.assignments.keys)
+        var found: Set<String> = []
+        var used: [String] = []
+        for source in sources {
+            let own = chosen.intersection((scanResults[source.id]?.items ?? []).map(\.id))
+            if !own.isEmpty { used.append(source.identityKey) }
+            found.formUnion(own)
+        }
+        // a chosen item that isn't found may be any source's
+        return SourceUse(used: profile.selectedItemIDs.isSubset(of: found) ? used.sorted() : nil,
+                         complete: profile.importedSources?.unknown != true)
+    }
+
+    /// The keys of which every source is scanned: an imported profile waits
+    /// for a source until its items are known, not only until it's added.
+    var scannedSourceKeys: Set<String> {
+        func isScanned(_ source: BaselineSource) -> Bool {
+            scanResults[source.id] != nil && scanErrors[source.id] == nil && !scanningSourceIDs.contains(source.id)
+        }
+        return Set(sources.map(\.identityKey)).subtracting(sources.filter { !isScanned($0) }.map(\.identityKey))
+    }
+
+    /// The items of every source, as scanned now.
+    var allItems: [InferredItem] { items(for: Set(sources.map(\.id))) }
+
+    /// The IDs the items of a source an imported profile waited for had
+    /// under that source's earlier identities, with the ID each has now:
+    /// the profile's choices are moved to them before its first Plan with
+    /// the source (`TenantStore.settlingImport`). Empty for every other
+    /// profile, whose choices are never moved to a folder of the same name.
+    func movedItemIDs(_ items: [InferredItem], for profile: TenantProfile) -> [String: String] {
+        let unsettled = Set(profile.importedSources?.unsettledKeys ?? []).intersection(scannedSourceKeys)
+        let arrived = Set(sources.filter { unsettled.contains($0.identityKey) }.map(\.id))
+        var moved: [String: String] = [:]
+        for item in items where arrived.contains(item.sourceID) {
+            for earlier in earlierIDs(of: item) where moved[earlier] == nil { moved[earlier] = item.id }
+        }
+        return moved
+    }
+
     /// Item IDs an item had under its source's earlier identities (one no
     /// current source uses), so Plan still matches the objects deployed
     /// under them.
@@ -157,7 +209,9 @@ final class SourceStore {
     /// and Plan matches the objects deployed under the profile's.
     /// Refused while such a source has no current scan (its items aren't
     /// known, so the choices couldn't move and would show as orphans).
-    func adopt(_ profile: TenantProfile, identities imported: [SourceIdentity]) throws -> TenantProfile {
+    /// - Parameter use: what the export says about its sources; nil in one
+    ///   made before 1.7.2, which counts every source as used.
+    func adopt(_ profile: TenantProfile, identities imported: [SourceIdentity], use: SourceUse? = nil) throws -> TenantProfile {
         let unscanned = Set(unscannedSourceNames)
         let waiting = sources.filter { source in
             unscanned.contains(source.name)
@@ -177,15 +231,22 @@ final class SourceStore {
                 }
             }
         }
-        // What Plan needs to know later: which of the export's sources
-        // aren't on this Mac, or that the export didn't say (an older one)
-        // while chosen items aren't found here.
+        // What Plan needs to know later: which of the sources the profile
+        // uses aren't on this Mac, or that the export didn't say (an older
+        // one, or one of a profile imported from such an export) while
+        // chosen items aren't found here.
         let present = Set(sources.map(\.identityKey))
-        let awaited = Set(imported.map(\.key)).subtracting(present).sorted()
+        let awaited = Set(use?.used ?? imported.map(\.key)).subtracting(present).sorted()
         let known = Set(sources.flatMap { scanResults[$0.id]?.items ?? [] }.map(\.id))
-        let unknown = imported.isEmpty && !profile.selectedItemIDs.isSubset(of: known)
-        profile.importedSources = awaited.isEmpty && !unknown ? nil
-            : TenantProfile.ImportedSources(awaited: awaited, unknown: unknown)
+        let unknown = (imported.isEmpty || use?.complete == false) && !profile.selectedItemIDs.isSubset(of: known)
+        // A source here under another identity that lacks a chosen file for
+        // now (an older GitHub copy): the choice moves when the file is there.
+        let renamed = profile.selectedItemIDs.isSubset(of: known) ? [] : Set(sources.filter { source in
+            imported.contains { $0.key == source.identityKey && $0.sourceID != source.id }
+        }.map(\.identityKey)).sorted()
+        let importedSources = TenantProfile.ImportedSources(awaited: awaited, unknown: unknown,
+                                                            renamed: renamed.isEmpty ? nil : renamed)
+        profile.importedSources = importedSources.isSettled ? nil : importedSources
         return profile
     }
 
