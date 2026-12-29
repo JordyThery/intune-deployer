@@ -119,7 +119,61 @@ final class DemoSmokeUITests: JTKitUITestCase {
         XCTAssertTrue(waitForTenantMenuItem("Plan…", enabled: true), "Plan… isn't available after Remove Baseline closed")
     }
 
+    /// An item deployed without an assignment, then assigned: its row under
+    /// Unchanged says "Assignment differs", the count line and the
+    /// confirmation both name one assignment, and after Apply it is gone.
+    func test10AssignmentDiffers() throws {
+        try addBaseline()
+        applyPlan(openPlan(showing: "Create ("))
+
+        let item = app.windows.firstMatch.staticTexts
+            .matching(NSPredicate(format: "value BEGINSWITH 'hello' OR label BEGINSWITH 'hello'")).firstMatch
+        tap(item, timeout: 10)
+        choose("Specific Targets", in: "Assign to")
+        choose("All Devices", in: "Target")
+
+        let plan = openPlan(showing: "Unchanged (3)")
+        let note = plan.staticTexts.matching(NSPredicate(format: "value == 'Assignment differs' OR label == 'Assignment differs'"))
+        XCTAssertTrue(note.firstMatch.waitForExistence(timeout: 10), "The row doesn't say that its assignment differs")
+        XCTAssertEqual(note.count, 1, "Only the assigned item's row says so")
+        XCTAssertTrue(anyContaining("3 unchanged · 1 assignment").exists, "The count line doesn't name the assignment")
+        attachWindow("assignment-differs")
+        applyPlan(plan, confirmationNames: "1 assignment")
+
+        let after = openPlan(showing: "Unchanged (3)")
+        XCTAssertFalse(note.firstMatch.exists, "The assignment still differs after Apply")
+        tap(after.buttons["Close"], timeout: 10)
+    }
+
     // MARK: Helpers
+
+    /// Apply…, its confirmation, the finished results, Close.
+    private func applyPlan(_ plan: XCUIElement, confirmationNames text: String? = nil) {
+        tap(plan.buttons["Apply…"], timeout: 10)
+        let confirm = dialogButton("Apply")
+        XCTAssertTrue(confirm.waitForExistence(timeout: 10), "Apply asks for no confirmation")
+        if let text { XCTAssertTrue(anyContaining(text).exists, "The confirmation doesn't name \(text)") }
+        confirm.click()
+        XCTAssertTrue(anyContaining("Applied").waitForExistence(timeout: 120), "Apply didn't finish without failures")
+        tap(plan.buttons["Close"], timeout: 10)
+    }
+
+    /// Picks an option of a pop-up menu in the item's details.
+    private func choose(_ option: String, in picker: String) {
+        let popUp = app.popUpButtons.matching(NSPredicate(format: "label == %@ OR title == %@", picker, picker)).firstMatch
+        scrollIntoView(popUp)
+        tap(popUp, timeout: 10)
+        tap(app.menuItems[option].firstMatch, timeout: 5)
+    }
+
+    /// Keeps a picture of the main window with its sheet (sample data only).
+    private func attachWindow(_ name: String) {
+        let attachment = XCTAttachment(data: app.windows.firstMatch.screenshot().pngRepresentation,
+                                       uniformTypeIdentifier: "public.png")
+        attachment.name = "\(name).png"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
 
     /// Writes three baseline files into the test's folder, adds it as a
     /// source and includes every item.
@@ -154,12 +208,12 @@ final class DemoSmokeUITests: JTKitUITestCase {
         tap(app.menuItems["Include All Shown"].firstMatch, timeout: 5)
     }
 
-    /// Plan (⌘P) until its creates are listed.
-    private func openPlan() -> XCUIElement {
+    /// Plan (⌘P) until the section is listed.
+    private func openPlan(showing section: String = "Create (") -> XCUIElement {
         tap(toolbarButton("Plan"), timeout: 10)
         let plan = app.sheets.firstMatch
         XCTAssertTrue(plan.waitForExistence(timeout: 10), "The Plan didn't open")
-        XCTAssertTrue(anyContaining("Create (").waitForExistence(timeout: 60), "The Plan shows no creates")
+        XCTAssertTrue(anyContaining(section).waitForExistence(timeout: 60), "The Plan doesn't show \(section)")
         return plan
     }
 

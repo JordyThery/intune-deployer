@@ -339,10 +339,10 @@ nonisolated enum PlanEngine {
 
             // Assignments already exactly as intended: Apply sends none.
             var assignmentsUpToDate = false
-            if let existing, let assignments,
-               let desired = AssignmentEntry.desired(assignments, collection: built.collection),
-               let remote = input.existingAssignments[existing.id.lowercased()] {
-                assignmentsUpToDate = desired == remote
+            let remoteAssignments = existing.flatMap { input.existingAssignments[$0.id.lowercased()] }
+            if let assignments, let remoteAssignments,
+               let desired = AssignmentEntry.desired(assignments, collection: built.collection) {
+                assignmentsUpToDate = desired == remoteAssignments
             }
 
             let report = Self.reportPayload(of: selected, built: built, input: input)
@@ -357,6 +357,7 @@ nonisolated enum PlanEngine {
                 settingChanges: settingChanges,
                 warnings: warnings,
                 assignmentsUpToDate: assignmentsUpToDate,
+                assignmentsRead: existing == nil || remoteAssignments != nil,
                 package: built.collection == .apps ? selected.package : nil,
                 reportPayload: report.payload,
                 reportName: report.name

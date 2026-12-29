@@ -308,7 +308,10 @@ and release tag are shown with every item.
 
 - Plan (⌘P) is read-only and shows creates, field-level update diffs,
   unchanged items, warnings and errors; Apply stays disabled while errors
-  exist. Settings Catalog updates list changed settings by name and value
+  exist. An unchanged item whose assignments in Intune differ from the
+  profile’s shows **Assignment differs**: Apply sends only its assignments
+  again. When they couldn’t be read, the row says so, and Apply sends them
+  too. Settings Catalog updates list changed settings by name and value
   (e.g. *Restrictions › Allow Content Caching*, True → False); switch to
   **Raw** to see the field-level JSON changes. Reordered settings are not
   reported as changes; settings whose names can’t be read from the tenant

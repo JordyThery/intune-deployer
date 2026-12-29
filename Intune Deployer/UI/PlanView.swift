@@ -193,7 +193,7 @@ struct PlanView: View {
     private var footer: some View {
         HStack {
             if let plan = session.currentPlan, session.applyResults == nil {
-                Text("\(plan.createCount) create · \(plan.updateCount) update · \(plan.unchangedCount) unchanged · \(plan.orphans.count) orphaned")
+                Text(ApplyConfirmation.countLine(plan))
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }
@@ -350,6 +350,19 @@ private struct PlanActionRow: View {
                 Text(action.collection.displayName)
                     .font(.caption)
                     .foregroundStyle(.secondary)
+            }
+            if let note = action.assignmentNote {
+                Label {
+                    Text(note.text)
+                } icon: {
+                    // the text says it all
+                    Image(systemName: note == .differs ? "arrow.triangle.2.circlepath" : "questionmark.circle")
+                        .foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
+                }
+                .font(.callout)
+                .help(note.help)
+                .accessibilityHint(note.help)
             }
             ForEach(action.warnings, id: \.self) { warning in
                 Label {
