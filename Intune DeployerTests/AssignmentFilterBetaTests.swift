@@ -162,8 +162,8 @@ struct AssignmentFilterBetaTests {
         let note = try #require(action.assignmentNote)
         #expect(note == .unread)
         #expect(note.text == "Assignments couldn’t be read and will be sent again")
-        #expect(note.help.contains("Apply sends its assignments again"))
-        #expect(!note.text.contains("differ") && !note.help.contains("but its assignments in Intune differ"))
+        #expect(note.help.contains("Apply sends them again"))
+        #expect(!note.text.contains("differ") && !note.help.contains("differ"))
         #expect(ApplyConfirmation.countLine(unread) == "0 create · 0 update · 1 unchanged · 1 assignment · 0 orphaned")
     }
 

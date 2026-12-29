@@ -100,8 +100,8 @@ nonisolated struct PlanItemAction: Sendable, Identifiable {
 
         var help: String {
             switch self {
-            case .differs: "The item itself is unchanged, but its assignments in Intune differ from this tenant profile’s. Apply sends its assignments again."
-            case .unread: "The item itself is unchanged, but the app couldn’t read its assignments in Intune, so it can’t tell whether they differ. Apply sends its assignments again."
+            case .differs: "Apply sends its assignments again, so Intune matches this profile."
+            case .unread: "They may match this profile’s already. Apply sends them again."
             }
         }
     }

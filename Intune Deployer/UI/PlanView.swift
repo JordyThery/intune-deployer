@@ -352,14 +352,15 @@ private struct PlanActionRow: View {
                     .foregroundStyle(.secondary)
             }
             if let note = action.assignmentNote {
-                Label {
-                    Text(note.text)
-                } icon: {
-                    // the text says it all
+                // in line with the symbol and the name above
+                HStack {
                     Image(systemName: note == .differs ? "arrow.triangle.2.circlepath" : "questionmark.circle")
                         .foregroundStyle(.secondary)
+                        .frame(width: 20)
                         .accessibilityHidden(true)
+                    Text(note.text)
                 }
+                .accessibilityElement(children: .combine)
                 .font(.callout)
                 .help(note.help)
                 .accessibilityHint(note.help)

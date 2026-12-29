@@ -129,8 +129,8 @@ final class DemoSmokeUITests: JTKitUITestCase {
         let item = app.windows.firstMatch.staticTexts
             .matching(NSPredicate(format: "value BEGINSWITH 'hello' OR label BEGINSWITH 'hello'")).firstMatch
         tap(item, timeout: 10)
-        choose("Specific Targets", in: "Assign to")
-        choose("All Devices", in: "Target")
+        choose("Specific Targets", insteadOf: "Type Default")
+        choose("All Devices", insteadOf: "Group")
 
         let plan = openPlan(showing: "Unchanged (3)")
         let note = plan.staticTexts.matching(NSPredicate(format: "value == 'Assignment differs' OR label == 'Assignment differs'"))
@@ -158,9 +158,9 @@ final class DemoSmokeUITests: JTKitUITestCase {
         tap(plan.buttons["Close"], timeout: 10)
     }
 
-    /// Picks an option of a pop-up menu in the item's details.
-    private func choose(_ option: String, in picker: String) {
-        let popUp = app.popUpButtons.matching(NSPredicate(format: "label == %@ OR title == %@", picker, picker)).firstMatch
+    /// Picks an option of the pop-up menu in the item's details that shows `current`.
+    private func choose(_ option: String, insteadOf current: String) {
+        let popUp = app.popUpButtons.matching(NSPredicate(format: "value == %@", current)).firstMatch
         scrollIntoView(popUp)
         tap(popUp, timeout: 10)
         tap(app.menuItems[option].firstMatch, timeout: 5)
