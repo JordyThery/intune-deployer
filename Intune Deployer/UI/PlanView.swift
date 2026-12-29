@@ -62,8 +62,8 @@ struct PlanView: View {
     /// The profile for the Plan, with its import settled as far as the
     /// sources on this Mac allow (`TenantStore.settlingImport`).
     private var settledProfile: TenantProfile {
-        tenantStore.settlingImport(of: profile, sourceKeys: Set(sourceStore.sources.map(\.identityKey)),
-                                   itemIDs: Set(items.map(\.id)), moved: sourceStore.movedItemIDs(items),
+        tenantStore.settlingImport(of: profile, sourceKeys: sourceStore.scannedSourceKeys,
+                                   itemIDs: Set(items.map(\.id)), moved: sourceStore.movedItemIDs(items, for: profile),
                                    sourcesComplete: sourceStore.unscannedSourceNames.isEmpty && sourceStore.problems.isEmpty)
     }
 

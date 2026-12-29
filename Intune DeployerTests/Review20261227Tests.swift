@@ -267,14 +267,22 @@ struct ImportedSourceTests {
         #expect(imported.importedSources?.awaited == [earlier.identityKey])
         try tenants.connections.save(imported)
         macB.addLocalFolder(at: rootA)
+        // added but not scanned yet: still awaited, nothing moves
+        #expect(!macB.scannedSourceKeys.contains(earlier.identityKey))
+        #expect(tenants.settlingImport(of: imported, sourceKeys: macB.scannedSourceKeys, itemIDs: [],
+                                       moved: macB.movedItemIDs([], for: imported), sourcesComplete: false) == imported)
         try await waitForItems(macB, count: 2)
         let itemB = try #require(allItems(macB).first { $0.relativePath == itemA.relativePath })
         #expect(itemB.sourceID == earlier.id)
         #expect(itemB.id != itemA.id, "the case this test is about")
 
         let items = allItems(macB)
-        let settled = tenants.settlingImport(of: imported, sourceKeys: Set(macB.sources.map(\.identityKey)),
-                                             itemIDs: Set(items.map(\.id)), moved: macB.movedItemIDs(items), sourcesComplete: true)
+        // a profile that waits for nothing keeps its choices as they are
+        var local = imported
+        local.importedSources = nil
+        #expect(macB.movedItemIDs(items, for: local).isEmpty)
+        let settled = tenants.settlingImport(of: imported, sourceKeys: macB.scannedSourceKeys, itemIDs: Set(items.map(\.id)),
+                                             moved: macB.movedItemIDs(items, for: imported), sourcesComplete: true)
         #expect(settled.importedSources == nil)
         #expect(settled.selectedItemIDs == [itemB.id])
         #expect(settled.assignments == [itemB.id: profile.assignments[itemA.id]!])

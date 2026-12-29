@@ -163,12 +163,23 @@ final class SourceStore {
                          complete: profile.importedSources?.unknown != true)
     }
 
-    /// The IDs items had under their source's earlier identities, with the
-    /// ID each has now: a profile's choices made under an earlier identity
-    /// are moved to them before a Plan (`TenantStore.settlingImport`).
-    func movedItemIDs(_ items: [InferredItem]) -> [String: String] {
+    /// The keys of the sources that are scanned: an imported profile waits
+    /// for a source until its items are known, not only until it's added.
+    var scannedSourceKeys: Set<String> {
+        Set(sources.filter { scanResults[$0.id] != nil && scanErrors[$0.id] == nil && !scanningSourceIDs.contains($0.id) }
+            .map(\.identityKey))
+    }
+
+    /// The IDs the items of a source an imported profile waited for had
+    /// under that source's earlier identities, with the ID each has now:
+    /// the profile's choices are moved to them before its first Plan with
+    /// the source (`TenantStore.settlingImport`). Empty for every other
+    /// profile, whose choices are never moved to a folder of the same name.
+    func movedItemIDs(_ items: [InferredItem], for profile: TenantProfile) -> [String: String] {
+        let awaited = Set(profile.importedSources?.awaited ?? []).intersection(scannedSourceKeys)
+        let arrived = Set(sources.filter { awaited.contains($0.identityKey) }.map(\.id))
         var moved: [String: String] = [:]
-        for item in items {
+        for item in items where arrived.contains(item.sourceID) {
             for earlier in earlierIDs(of: item) where moved[earlier] == nil { moved[earlier] = item.id }
         }
         return moved
