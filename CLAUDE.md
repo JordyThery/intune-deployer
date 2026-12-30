@@ -14,7 +14,6 @@ Shared code, the standards for every app and the rules for UI tests and live che
 - App-only work: open the app's own project (`Intune Deployer.xcodeproj`). It builds against the published JTKit. Releases are built from it too.
 - Anything that changes JTKit: work in `~/Developer/Apps.xcworkspace`.
 - Never have the app open in both at once.
-- Change JTKit only when the owner asks for it.
 - The project uses filesystem-synchronized groups: new files under `Intune Deployer/` are picked up automatically. A new JTKit version (`minimumVersion` and `Package.resolved`) is resolved from the app's own project against the published JTKit.
 - The app is on JTKit 2.3.1 (minimum 2.3.1, from 1.7.2), with its own task-group children rewritten for swiftlang/swift#93208 (a child returns once, after its `do`/`catch`; Release builds only): keep that shape in new task groups, and after a JTKit move build in Release and load the tenant inventory and Export several times in Demo Mode.
 - Keep `THIRD-PARTY-NOTICES.md` in line with JTKit's MSAL version (a test checks it).
