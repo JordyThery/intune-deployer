@@ -5,7 +5,7 @@ import JTKitMSAL
 import Testing
 @testable import Intune_Deployer
 
-// The release check's live checks (JTKit ROADMAP step 11), on the Intune test
+// The release check's live checks ("Testing" in JTKit's CLAUDE.md), on the Intune test
 // tenant only (role intune-test, "create and remove"). Skipped unless the
 // release check switches them on (`JTKIT_LIVE=1`), so ⌘U never reaches a
 // tenant. Decided by Jordy on 2026-10-30:

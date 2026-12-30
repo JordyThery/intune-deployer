@@ -4,8 +4,8 @@ import JTKitTestSupport
 import Testing
 @testable import Intune_Deployer
 
-// The bugs found by JTKit ROADMAP step 11's survey of Intune Deployer, fixed
-// on 2026-10-30 in the order Jordy chose: 5, 7, 2, then 1, 3, 4, 6, 10.
+// The bugs found by a survey of Intune Deployer, fixed on 2026-10-30 in this
+// order: 5, 7, 2, then 1, 3, 4, 6, 10.
 
 private let tenantA = "aaaaaaaa-0000-4000-8000-00000000000a"
 private let tenantB = "bbbbbbbb-0000-4000-8000-00000000000b"

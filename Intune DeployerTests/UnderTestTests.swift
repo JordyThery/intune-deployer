@@ -6,8 +6,8 @@ import Testing
 @testable import Intune_Deployer
 
 /// Under tests the app reaches no saved tenant and no GitHub repository,
-/// writes none of its real files and leaves no settings file behind (JTKit
-/// ROADMAP step 11, decided by Jordy; bugs 8 and 9 of its survey). Every
+/// writes none of its real files and leaves no settings file behind
+/// ("Testing" in CLAUDE.md; bugs 8 and 9 of the app's survey). Every
 /// guard here writes to a guard file of its own, never the shared one the
 /// release check reads.
 @MainActor

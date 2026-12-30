@@ -8,7 +8,7 @@ import Foundation
 /// (UserDefaults stores it there), and the folder is removed when the process
 /// ends. Folders of processes that ended without removing theirs (a crash, or
 /// a late write by the settings daemon) are removed by the next test run.
-/// The same as Checkpoint's (JTKit ROADMAP step 11).
+/// The same as Checkpoint's.
 nonisolated enum TestSettings {
     static let root = FileManager.default.temporaryDirectory
         .appending(path: "IntuneDeployerTests-settings", directoryHint: .isDirectory)
